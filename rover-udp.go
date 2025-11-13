@@ -8,7 +8,7 @@ import (
 
 func main() {
 	// Endereço do servidor
-	serverAddr, err := net.ResolveUDPAddr("udp", "127.0.0.1:9999")
+	serverAddr, err := net.ResolveUDPAddr("udp", "10.0.7.10:9999")
 	if err != nil {
 		fmt.Println("Erro no endereço:", err)
 		os.Exit(1)
