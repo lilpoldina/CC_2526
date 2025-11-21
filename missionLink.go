@@ -21,31 +21,31 @@ func PrintPackedPacket(p PacketI) {
 }
 
 type PacketMissao struct {
-	TipoPacket int32
-	IDMissao int32
-	RoverID int32
-	TipoArea int32
-	AreaMissao Area
-	TipoTarefa int32
-	Duracao int32
-	TipoAtualizacao int32
-	NumeroAtualizacao int32
+	TipoPacket          int32
+	IDMissao            int32
+	RoverID             int32
+	TipoArea            int32
+	AreaMissao          Area
+	TipoTarefa          int32
+	Duracao             int32
+	TipoAtualizacao     int32
+	NumeroAtualizacao   int32
 	InformacaoAdicional string
 }
 
-func (TipoPacote int32, IdMissao int32, IdRover int32, TipodeArea int32, 
-	AreadaMissao Area, TipodeTarefa int32, DuracaoMissao int32, TipodeAtualizacao int32, 
+func NewPacketMissao(TipoPacote int32, IdMissao int32, IdRover int32, TipodeArea int32,
+	AreadaMissao Area, TipodeTarefa int32, DuracaoMissao int32, TipodeAtualizacao int32,
 	TempodeAtualizacao int32, InformacaoExtra string) *PacketMissao {
 	pacote := &PacketMissao{
-		TipoPacket: TipoPacote,
-		IDMissao: IdMissao,
-		RoverID: IdRover,
-		TipoArea: TipodeArea,
-		AreaMissao: AreadaMissao,
-		TipoTarefa: TipodeTarefa,
-		Duracao: DuracaoMissao,
-		TipoAtualizacao: TipodeAtualizacao,
-		TempoAtualizacao: TempodeAtualizacao,
+		TipoPacket:          TipoPacote,
+		IDMissao:            IdMissao,
+		RoverID:             IdRover,
+		TipoArea:            TipodeArea,
+		AreaMissao:          AreadaMissao,
+		TipoTarefa:          TipodeTarefa,
+		Duracao:             DuracaoMissao,
+		TipoAtualizacao:     TipodeAtualizacao,
+		NumeroAtualizacao:   TempodeAtualizacao,
 		InformacaoAdicional: InformacaoExtra,
 	}
 	return pacote
@@ -54,7 +54,7 @@ func (TipoPacote int32, IdMissao int32, IdRover int32, TipodeArea int32,
 func (p PacketMissao) Pack() ([]byte, error) {
 	//Implement packing logic
 	buf := new(bytes.Buffer)
-	if err := binary.Write(buf, binary.LittleEndian, int32(p.Tipo)); err != nil {
+	if err := binary.Write(buf, binary.LittleEndian, int32(p.TipoPacket)); err != nil {
 		return nil, err
 	}
 	if err := binary.Write(buf, binary.LittleEndian, int32(p.IDMissao)); err != nil {
@@ -82,7 +82,7 @@ func (p PacketMissao) Pack() ([]byte, error) {
 	if err := binary.Write(buf, binary.LittleEndian, int32(p.TipoAtualizacao)); err != nil {
 		return nil, err
 	}
-	if err := binary.Write(buf, binary.LittleEndian, int32(p.TempoAtualizacao)); err != nil {
+	if err := binary.Write(buf, binary.LittleEndian, int32(p.NumeroAtualizacao)); err != nil {
 		return nil, err
 	}
 	if err := binary.Write(buf, binary.LittleEndian, int32(len(p.InformacaoAdicional))); err != nil {
@@ -97,7 +97,7 @@ func (p PacketMissao) Pack() ([]byte, error) {
 
 func (p *PacketMissao) Unpack(data []byte) error {
 	buf := bytes.NewReader(data)
-	if err := binary.Read(buf, binary.LittleEndian, &p.Tipo); err != nil {
+	if err := binary.Read(buf, binary.LittleEndian, &p.TipoPacket); err != nil {
 		return err
 	}
 	if err := binary.Read(buf, binary.LittleEndian, &p.IDMissao); err != nil {
@@ -110,20 +110,20 @@ func (p *PacketMissao) Unpack(data []byte) error {
 		return err
 	}
 
-	if (p.TipoArea == 0) {
+	if p.TipoArea == 0 {
 		area := &AreaRectangular{}
-		areaData := make([]byte, 128)
-		if err := buf.Read(areaData); err != nil {
+		areaData := make([]byte, 16)
+		if _, err := buf.Read(areaData); err != nil {
 			return err
 		}
 		if err := area.Unpack(areaData); err != nil {
 			return err
 		}
 		p.AreaMissao = area
-	} else if (p.TipoArea == 1) {
-		new area := &AreaCircular{}
-		areaData := make([]byte, 96)
-		if err := buf.Read(areaData); err != nil {
+	} else if p.TipoArea == 1 {
+		area := &AreaCircular{}
+		areaData := make([]byte, 12)
+		if _, err := buf.Read(areaData); err != nil {
 			return err
 		}
 		if err := area.Unpack(areaData); err != nil {
@@ -143,18 +143,19 @@ func (p *PacketMissao) Unpack(data []byte) error {
 	if err := binary.Read(buf, binary.LittleEndian, &p.TipoAtualizacao); err != nil {
 		return err
 	}
-	if err := binary.Read(buf, binary.LittleEndian, &p.TempoAtualizacao); err != nil {
+	if err := binary.Read(buf, binary.LittleEndian, &p.NumeroAtualizacao); err != nil {
 		return err
 	}
 	var infoSize int32
+
 	if err := binary.Read(buf, binary.LittleEndian, &infoSize); err != nil {
 		return err
 	}
 	infoData := make([]byte, infoSize)
-	if err := buf.Read(infoData); err != nil {
+	if _, err := buf.Read(infoData); err != nil {
 		return err
 	}
-	
+
 	p.InformacaoAdicional = string(infoData)
 
 	return nil
@@ -177,7 +178,6 @@ type AreaCircular struct {
 	CenterY float32
 	Radius  float32
 }
-
 
 func (a *AreaRectangular) Pack() ([]byte, error) {
 	buf := new(bytes.Buffer)
