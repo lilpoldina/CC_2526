@@ -36,7 +36,7 @@ func main() {
     log.Printf("Nave-Mae TS a escutar em %s", *listenAddr)
 
     for {
-		// Loop que aceita rovers (cada rover = uma ligação TCP diferente)
+		// Loop que aceita rovers (cada rover = uma ligacao TCP diferente)
         conn, err := ln.Accept()
         if err != nil {
             log.Printf("erro em Accept: %v", err)
@@ -44,7 +44,7 @@ func main() {
         }
         log.Printf("nova ligacao TS de %s", conn.RemoteAddr())
 
-		// As ligações correm em paralelo numa goroutine
+		// As ligacoes correm em paralelo numa goroutine
         go handleConnection(conn)
     }
 }
@@ -54,13 +54,13 @@ func main() {
 func handleConnection(conn net.Conn) {
 	defer conn.Close()
 
-	// Decoder JSON que lê diretamente do socket TCP.
+	// Decoder JSON que le diretamente do socket TCP.
 	dec := json.NewDecoder(conn)
 
 	for {
 		var msg Telemetry
 
-		// Lê uma mensagem JSON completa do canal TCP.
+		// Le uma mensagem JSON completa do canal TCP.
 		// Se o rover fechar -> EOF.
 		if err := dec.Decode(&msg); err != nil {
 			if err == io.EOF {
@@ -71,11 +71,11 @@ func handleConnection(conn net.Conn) {
 			return
 		}
 
-		// Guardamos o timestamp da receção
+		// Guardamos o timestamp da rececao
 		msg.Time = time.Now()
 
-		// Guardamos o último estado do rover no mapa global.
-		// Temos de usar mutex porque múltiplos rovers escrevem aqui ao mesmo tempo.
+		// Guardamos o ultimo estado do rover no mapa global.
+		// Temos de usar mutex porque multiplos rovers escrevem aqui ao mesmo tempo.
 		mu.Lock()
 		lastByRover[msg.RoverID] = msg
 		mu.Unlock()
