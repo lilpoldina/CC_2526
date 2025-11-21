@@ -83,18 +83,22 @@ func main() {
 
 		if err != nil {
 			fmt.Println("Erro ao desempacotar:", err)
+			continue
+		}
+
+		SetMission(missao) //comeca a simulacao
+
+		// 3. Sucesso! Pode imprimir a struct
+		// %+v imprime o nome dos campos e os valores
+		fmt.Printf("Missão Recebida: %+v\n", missao)
+
+		_, err = conn.Write([]byte("ACK_MISSAO"))
+
+		if err != nil {
+			fmt.Println("[Erro] Falha ao enviar ACK:", err)
 		} else {
-			// 3. Sucesso! Pode imprimir a struct
-			// %+v imprime o nome dos campos e os valores
-			fmt.Printf("Missão Recebida: %+v\n", missao)
-
-			_, err := conn.Write([]byte("ACK_MISSAO"))
-
-			if err != nil {
-				fmt.Println("[Erro] Falha ao enviar ACK:", err)
-			} else {
-				fmt.Println("[Sucesso] ACK enviado para a Nave-Mãe.")
+			fmt.Println("[Sucesso] ACK enviado para a Nave-Mãe.")
 		}
 	}
 }
-}
+

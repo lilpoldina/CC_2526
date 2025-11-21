@@ -19,12 +19,12 @@ type Telemetry struct {
 }
 
 func intervaloTelemetria() time.Duration {
-	// TODO: substituir por lógica da missão (fora da competência do TS)
+	// TODO: substituir por logica da missao (fora da competencia do TS)
 	return 2 * time.Second
 }
 
 func main() {
-	// flags: id do rover e endereco da Nave-Mãe
+	// flags: id do rover e endereco da Nave-Mae
     roverID := flag.String("id", "", "identificador do rover (ex.: RoverThat)")
     server := flag.String("server", "10.0.7.10:9999", "endereco TCP da Nave-Mae para TS")
     flag.Parse()
@@ -44,19 +44,13 @@ func main() {
 
 	enc := json.NewEncoder(conn)
 
-	// Estado inicial do rover (PLACEHOLDER: para ser substituído pela missão)
-    x, y := 0.0, 0.0
-    battery := 100.0
-    state := "em_missao"
-
 	for {
-		// TODO: aqui, no futuro, a missão atualiza x, y, state e battery
-		// Exemplo: x, y, state, battery = rover.GetState()
+		stepMission()
 
 		t := Telemetry{
 			RoverID: *roverID,
-			X:       x,
-			Y:       y,
+			X:       posX,
+			Y:       posY,
 			State:   state,
 			Battery: battery,
 		}
