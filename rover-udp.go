@@ -6,37 +6,94 @@ import (
 	"os"
 )
 
+// =====================================================
+// FUNÇÃO APARTE: faz o Three-Way Handshake
+// =====================================================
+func doHandshake(conn *net.UDPConn) error {
+	buf := make([]byte, 1024)
+
+	// 1) Envia PPR
+	fmt.Println("-> Enviando PPR...")
+	_, err := conn.Write([]byte("PPR"))
+	if err != nil {
+		return fmt.Errorf("erro ao enviar PPR: %v", err)
+	}
+
+	// 2) Espera ACK-PPR
+	n, _, err := conn.ReadFromUDP(buf)
+	if err != nil {
+		return fmt.Errorf("erro ao receber ACK-PPR: %v", err)
+	}
+
+	resp := string(buf[:n])
+	fmt.Println("<- Recebido:", resp)
+
+	if resp != "ACK" {
+		return fmt.Errorf("handshake inválido: servidor respondeu %q", resp)
+	}
+
+	// 3) Envia ACK final
+	fmt.Println("-> Enviando ACK final...")
+	_, err = conn.Write([]byte("ACK"))
+	if err != nil {
+		return fmt.Errorf("erro ao enviar ACK final: %v", err)
+	}
+
+	fmt.Println("Á espera de receber missão!")
+	return nil
+}
+
 func main() {
-	// Endereço do servidor
-	serverAddr, err := net.ResolveUDPAddr("udp", "10.0.7.10:9999")
+	serverAddr, err := net.ResolveUDPAddr("udp", "127.0.0.1:9999")
 	if err != nil {
 		fmt.Println("Erro no endereço:", err)
 		os.Exit(1)
 	}
 
-	// Cria o socket UDP do cliente
 	conn, err := net.DialUDP("udp", nil, serverAddr)
 	if err != nil {
-		fmt.Println("Erro ao criar  a ligação UDP:", err)
+		fmt.Println("Erro ao criar ligação UDP:", err)
 		os.Exit(1)
 	}
 	defer conn.Close()
 
-	// Enviar mensagem
-	msg := []byte("ping")
-	_, err = conn.Write(msg)
-	if err != nil {
-		fmt.Println("Erro ao enviar:", err)
+	// Executa o handshake
+	if err := doHandshake(conn); err != nil {
+		fmt.Println("Falha no handshake:", err)
 		return
 	}
 
-	// Receber resposta
-	buffer := make([]byte, 1024)
-	n, _, err := conn.ReadFromUDP(buffer)
-	if err != nil {
-		fmt.Println("Erro ao receber:", err)
-		return
-	}
+	// Loop normal do cliente após handshake
+	buf := make([]byte, 40960)
+	for {
 
-	fmt.Println("Resposta do servidor:", string(buffer[:n]))
+		// recebe resposta
+		n, _, err := conn.ReadFromUDP(buf)
+		if err != nil {
+			fmt.Println("Erro ao ler UDP:", err)
+			continue
+		}
+		fmt.Printf("BYTES RECEBIDOS (%d): %v\n", n, buf[:n])
+		// 1. Criar uma variável vazia para receber os dados
+		var missao PacketMissao
+
+		// 2. Chamar o Unpack sobre essa variável
+		// Passamos apenas os bytes válidos (buf[:n])
+		err = missao.Unpack(buf[:n])
+
+		if err != nil {
+			fmt.Println("Erro ao desempacotar:", err)
+		} else {
+			// 3. Sucesso! Pode imprimir a struct
+			// %+v imprime o nome dos campos e os valores
+			fmt.Printf("Missão Recebida: %+v\n", missao)
+
+			_, err := conn.Write([]byte("ACK_MISSAO"))
+
+			if err != nil {
+				fmt.Println("[Erro] Falha ao enviar ACK:", err)
+			} else {
+				fmt.Println("[Sucesso] ACK enviado para a Nave-Mãe.")
+		}
+	}
 }
