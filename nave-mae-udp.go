@@ -103,7 +103,7 @@ func printMenu() {
 }
 
 func main() {
-	addr := net.UDPAddr{Port: 9999, IP: net.ParseIP("127.0.0.1")}
+	addr := net.UDPAddr{Port: 9999, IP: net.ParseIP("10.0.7.10")}
 	conn, err := net.ListenUDP("udp", &addr)
 	if err != nil {
 		panic(err)

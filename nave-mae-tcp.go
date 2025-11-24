@@ -1,28 +1,67 @@
 package main
 
 import (
-    "encoding/json"
+    "encoding/binary"
     "flag"
     "io"
     "log"
     "net"
     "sync"
     "time"
+    "math"
 )
 
 type Telemetry struct {
-    RoverID string  `json:"rover_id"`
-    X       float64 `json:"x"`
-    Y       float64 `json:"y"`
-    State   string  `json:"state"`
-    Battery float64 `json:"battery"`
-    Time    time.Time `json:"time"` // preenchido na chegada
+    RoverID string 
+    X       float64 
+    Y       float64 
+    State   string  
+    Battery float64 
+    Time    time.Time  // preenchido na chegada
 }
 
 var (
     mu          sync.Mutex
     lastByRover = make(map[string]Telemetry)
 )
+
+func decodeState(b byte) string {
+    switch b {
+    case 0:
+        return "idle"
+    case 1:
+        return "em_missao"
+    case 2:
+        return "low_battery"
+    default:
+        return "UNKNOWN"
+    }
+}
+
+func readTelemetryBinary(r io.Reader) (Telemetry, error) {
+    var t Telemetry
+    buf := make([]byte, 29)
+
+    if _, err := io.ReadFull(r, buf); err != nil {
+        return t, err
+    }
+
+    idBytes := buf[0:16]
+    stateByte := buf[16]
+    xBytes := buf[17:21]
+    yBytes := buf[21:25]
+    batBytes := buf[25:29]
+
+    t.RoverID = string(idBytes)
+    // opcional: strings.TrimRight(t.RoverID, "\x00")
+
+    t.State = decodeState(stateByte)
+    t.X = math.Float32frombits(binary.BigEndian.Uint32(xBytes))
+    t.Y = math.Float32frombits(binary.BigEndian.Uint32(yBytes))
+    t.Battery = math.Float32frombits(binary.BigEndian.Uint32(batBytes))
+
+    return t, nil
+}
 
 func main() {
     listenAddr := flag.String("listen", "0.0.0.0:9999", "endereco de escuta TCP para TS")
@@ -52,35 +91,32 @@ func main() {
 
 // Trata 1 rover
 func handleConnection(conn net.Conn) {
-	defer conn.Close()
+    defer conn.Close()
 
-	// Decoder JSON que le diretamente do socket TCP.
-	dec := json.NewDecoder(conn)
+    remote := conn.RemoteAddr().String()
+    log.Printf("Rover ligado por TCP: %s", remote)
 
-	for {
-		var msg Telemetry
+    for {
+        msg, err := readTelemetryBinary(conn)
+        if err == io.EOF {
+            log.Printf("Ligação terminada pelo rover (%s)", remote)
+            return
+        }
+        if err != nil {
+            log.Printf("Erro ao ler telemetria do rover (%s): %v", remote, err)
+            return
+        }
 
-		// Le uma mensagem JSON completa do canal TCP.
-		// Se o rover fechar -> EOF.
-		if err := dec.Decode(&msg); err != nil {
-			if err == io.EOF {
-				log.Printf("Ligação fechada por %s", conn.RemoteAddr())
-			} else {
-				log.Printf("Erro ao decodificar de %s: %v", conn.RemoteAddr(), err)
-			}
-			return
-		}
+        // timestamp da receção
+        msg.Time = time.Now()
 
-		// Guardamos o timestamp da rececao
-		msg.Time = time.Now()
+        // guardar telemetria no mapa
+        mu.Lock()
+        lastByRover[msg.RoverID] = msg
+        mu.Unlock()
 
-		// Guardamos o ultimo estado do rover no mapa global.
-		// Temos de usar mutex porque multiplos rovers escrevem aqui ao mesmo tempo.
-		mu.Lock()
-		lastByRover[msg.RoverID] = msg
-		mu.Unlock()
-
-		log.Printf("TS recebido: rover=%s x=%.2f y=%.2f state=%s bat=%.1f%%",
-			msg.RoverID, msg.X, msg.Y, msg.State, msg.Battery)
-	}
+        // log da telemetria recebida
+        log.Printf("TS recebido: rover=%s x=%.2f y=%.2f state=%s bat=%.1f%%",
+            msg.RoverID, msg.X, msg.Y, msg.State, msg.Battery)
+    }
 }

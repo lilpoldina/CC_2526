@@ -1,7 +1,7 @@
 package main
 
 import (
-    "encoding/json"
+    "encoding/binary"
     "flag"
     "fmt"
     "log"
@@ -11,36 +11,66 @@ import (
 )
 
 type Telemetry struct {
-    RoverID string  `json:"rover_id"`
-    X       float64 `json:"x"`
-    Y       float64 `json:"y"`
-    State   string  `json:"state"`
-    Battery float64 `json:"battery"`
+    RoverID string  
+    X       float32 
+    Y       float32 
+    State   string  
+    Battery float32
 }
 
-func intervaloTelemetria() time.Duration {
-	// TODO: substituir por logica da missao (fora da competencia do TS)
-	return 2 * time.Second
+func encodeState(s string) byte {
+    switch s {
+    case "idle":
+        return 0
+    case "em_missao":
+        return 1
+    case "low_battery":
+        return 2
+    default:
+        return 255 // desconhecido
+    }
 }
 
-func main() {
-	// flags: id do rover e endereco da Nave-Mae
-    roverID := flag.String("id", "", "identificador do rover (ex.: RoverThat)")
-    server := flag.String("server", "10.0.7.10:9999", "endereco TCP da Nave-Mae para TS")
-    flag.Parse()
+func writeTelemetryBinary(w io.Writer, t Telemetry) error {
+    // RoverID em 16 bytes
+    var id [16]byte
+    copy(id[:], []byte(t.RoverID))
+    stateByte := encodeState(t.State)
 
-    if *roverID == "" {
-        fmt.Fprintf(os.Stderr, "Uso: %s -id <RoverID> [-server 10.0.0.10:5000]\n", os.Args[0])
-        os.Exit(1)
+    // buffer com tamanho previsivel: 29 bytes
+    buf := make([]byte, 0, 16+1+4+4+4)
+
+    // 16 bytes do ID
+    buf = append(buf, id[:]...)
+
+    buf = append(buf, stateByte)
+
+    tmp := make([]byte, 4)
+
+    binary.BigEndian.PutUint32(tmp, math.Float32bits(t.X))
+    buf = append(buf, tmp...)
+
+    binary.BigEndian.PutUint32(tmp, math.Float32bits(t.Y))
+    buf = append(buf, tmp...)
+
+    binary.BigEndian.PutUint32(tmp, math.Float32bits(t.Battery))
+    buf = append(buf, tmp...)
+
+    _, err := w.Write(buf)
+    return err
+}
+
+func runTCPRover(roverID, server string) error {
+    if roverID == "" {
+        return fmt.Errorf("roverID obrigatorio (usa -id <RoverID>)")
     }
 
-	// Abre o socket TCP
-	conn, err := net.Dial("tcp", *server)
+    conn, err := net.Dial("tcp", server)
     if err != nil {
-        log.Fatalf("erro a ligar à Nave-Mae (%s): %v", *server, err)
+        return fmt.Errorf("erro a ligar à Nave-Mae (%s): %w", server, err)
     }
-	defer conn.Close()
-    log.Printf("Rover %s ligado à Nave-Mae em %s", *roverID, *server)
+    defer conn.Close()
+    log.Printf("Rover %s ligado à Nave-Mae em %s", roverID, server)
 
 	enc := json.NewEncoder(conn)
 
@@ -56,9 +86,9 @@ func main() {
 		}
 
 		if err := enc.Encode(&t); err != nil {
-			log.Printf("erro a enviar telemetria: %v", err)
-			return
-		}
+            log.Printf("erro a enviar telemetria: %v", err)
+            return fmt.Errorf("erro a enviar telemetria: %w", err)
+        }
 
 		log.Printf("TS enviado: rover=%s x=%.2f y=%.2f state=%s bat=%.1f%%",
 			t.RoverID, t.X, t.Y, t.State, t.Battery)

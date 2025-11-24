@@ -43,24 +43,21 @@ func doHandshake(conn *net.UDPConn) error {
 	return nil
 }
 
-func main() {
-	serverAddr, err := net.ResolveUDPAddr("udp", "127.0.0.1:9999")
+func runUDPRover(server string) error {
+	serverAddr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
-		fmt.Println("Erro no endereço:", err)
-		os.Exit(1)
+		return fmt.Errorf("erro no endereço (%s) : %w", server, err)
 	}
 
 	conn, err := net.DialUDP("udp", nil, serverAddr)
 	if err != nil {
-		fmt.Println("Erro ao criar ligação UDP:", err)
-		os.Exit(1)
+		return fmt.Errorf("erro ao criar ligação UDP: %w", err)
 	}
 	defer conn.Close()
 
 	// Executa o handshake
 	if err := doHandshake(conn); err != nil {
-		fmt.Println("Falha no handshake:", err)
-		return
+		return fmt.Errorf("handshake falhou: %w", err)
 	}
 
 	// Loop normal do cliente após handshake
@@ -70,8 +67,7 @@ func main() {
 		// recebe resposta
 		n, _, err := conn.ReadFromUDP(buf)
 		if err != nil {
-			fmt.Println("Erro ao ler UDP:", err)
-			continue
+			return fmt.Errorf("erro a ler UDP: %w", err)
 		}
 		fmt.Printf("BYTES RECEBIDOS (%d): %v\n", n, buf[:n])
 		// 1. Criar uma variável vazia para receber os dados
