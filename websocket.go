@@ -47,7 +47,7 @@ func StartHTTPServer() {
 	http.HandleFunc("/events", sseHandler)
 	http.Handle("/", http.FileServer(http.Dir("./static")))
 
-	log.Println(" [WEB] Dashboard rodando em http://localhost:8080")
+	log.Println(" [WEB] Dashboard a rodar em http://localhost:8080")
 	if err := http.ListenAndServe(":8080", nil); err != nil {
 		log.Fatal("Erro HTTP:", err)
 	}

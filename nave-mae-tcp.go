@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"time"
+	"fmt"
 )
 
 func StartTCPServer() {
@@ -16,7 +17,7 @@ func StartTCPServer() {
 	if err != nil {
 		log.Fatalf("Erro TCP: %v", err)
 	}
-	log.Printf(" Recebendo telemetria em %s", addr)
+	log.Printf(" A receber telemetria em %s", addr)
 
 	for {
 		conn, err := ln.Accept()
@@ -79,6 +80,12 @@ func handleTCPConnection(conn net.Conn) {
 
 		// Adiciona o timestamp e atualiza o mapa global
 		msg.Time = time.Now()
+
+		 fmt.Printf("DEBUG [TCP] Recebido -> ID: '%s' | IP: %s | Bat: %.1f%%", 
+            msg.RoverID, 
+            conn.RemoteAddr().String(), 
+            msg.Battery)
+        // --------------------------------
 
 		GlobalMutex.Lock()
 		RoverTelemetry[msg.RoverID] = msg

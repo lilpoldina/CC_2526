@@ -32,7 +32,6 @@ func SetMission(p PacketMissao) {
 		missao: p,
 		start:  time.Now(),
 	}
-	state = "em_missao"
 }
 
 // Função para o TCP ler dados de forma segura

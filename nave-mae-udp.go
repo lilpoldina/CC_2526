@@ -177,7 +177,33 @@ func HandleUDPMenu(conn *net.UDPConn) {
 						continue
 					}
 					target := availableRovers[choice-1]
-					sendMissionLogic(conn, target)
+
+					// --- NOVO MENU DE MISSÃO ---
+					fmt.Println("\nEscolha o tipo de missão:")
+					fmt.Println("  1. Coleta de Amostras")
+					fmt.Println("  2. Captura de Imagens")
+					fmt.Println("  3. Análise Ambiental")
+					fmt.Print("Tipo de missão (ou 'c' para cancelar): ")
+
+					if scanner.Scan() {
+						missionChoiceStr := strings.TrimSpace(scanner.Text())
+						if missionChoiceStr == "c" || missionChoiceStr == "" {
+							continue
+						}
+						missionType, err := strconv.Atoi(missionChoiceStr)
+						if err != nil || missionType < 1 || missionType > 3 {
+							fmt.Println("Tipo de missão inválido.")
+							continue
+						}
+
+						missionDescriptions := map[int]string{
+							1: "Coleta de amostras de solo",
+							2: "Captura de imagens panorâmicas",
+							3: "Análise de composição atmosférica",
+						}
+
+						sendMissionLogic(conn, target, int32(missionType), missionDescriptions[missionType])
+					}
 				}
 			} else if cmd == "3" {
 				os.Exit(0)
@@ -186,11 +212,11 @@ func HandleUDPMenu(conn *net.UDPConn) {
 	}
 }
 
-func sendMissionLogic(conn *net.UDPConn, target *Session) {
-	fmt.Printf("Enviando missão para %s...\n", target.Addr)
+func sendMissionLogic(conn *net.UDPConn, target *Session, missionType int32, missionInfo string) {
+	fmt.Printf("Enviando missão '%s' para %s...\n", missionInfo, target.Addr)
 
 	area := &AreaRectangular{P1X: 10, P1Y: 10, P2X: 80, P2Y: 80}
-	missao := NewPacketMissao(1, 101, 7, 0, area, 2, 3600, 1, 5, "Explorar Marte")
+	missao := NewPacketMissao(1, 101, 7, 0, area, missionType, 3600, 1, 5, missionInfo)
 
 	data, err := missao.Pack()
 	if err != nil {
