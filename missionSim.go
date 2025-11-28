@@ -58,10 +58,26 @@ func stepMission() {
 	mu.Lock()
 	defer mu.Unlock()
 
-	// Sem missão -> nada a fazer
+	// Lógica para quando o rover NÃO tem missão (está idle ou a carregar)
 	if currentMission == nil {
-		if state != "low_battery" {
+		// Se a bateria está criticamente baixa, entra em modo de carregamento de emergência
+		if state == "low_battery" {
+			// Carrega mais rápido em modo de emergência
+			battery += 0.2
+			if battery > 100 {
+				battery = 100
+			}
+			// Quando atinge 20%, volta a estar 'idle' e pronto para missões
+			if battery >= 20 {
+				state = "idle"
+			}
+		} else { // Se não está em low_battery, está idle
 			state = "idle"
+			// Carrega lentamente enquanto está idle
+			battery += 0.10
+			if battery > 100 {
+				battery = 100
+			}
 		}
 		return
 	}
@@ -113,7 +129,7 @@ func stepMission() {
 		posY += float32(step * dy / dist)
 
 		// consumo de bateria por movimento
-		battery -= 0.2
+		battery -= 0.18
 		if battery < 0 {
 			battery = 0
 		}
