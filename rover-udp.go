@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
-	"os"
+	
 )
 
 // =====================================================
@@ -88,7 +88,7 @@ func runUDPRover(server string) error {
 		// %+v imprime o nome dos campos e os valores
 		fmt.Printf("Missão Recebida: %+v\n", missao)
 
-		_, err = conn.Write([]byte("ACK_MISSAO"))
+		_, err = conn.Write([]byte("ACK"))
 
 		if err != nil {
 			fmt.Println("[Erro] Falha ao enviar ACK:", err)

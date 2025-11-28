@@ -1,40 +1,109 @@
 package main
 
-import{
-	"log"
+import (
 	"flag"
+	"fmt"
+	"log"
+	"net"
+	"strings"
+	"time"
+)
+
+// Definição das Portas Estáticas
+const (
+	TcpPort = "9998" // Porta para Latência e Telemetria
+	UdpPort = "9999" // Porta para Receção de Missões
+)
+
+// checkLatency agora recebe apenas o IP e adiciona a porta TCP
+func checkLatency(ip string) (time.Duration, error) {
+	start := time.Now()
+
+	address := fmt.Sprintf("%s:%s", ip, TcpPort)
+	fmt.Println(address)
+
+	// Tenta abrir uma conexão TCP com timeout curto
+	conn, err := net.DialTimeout("tcp", address, 1000*time.Millisecond)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	return time.Since(start), nil
+}
+
+// findBestServer recebe lista de IPs e devolve o melhor IP
+func findBestServer(ips []string) string {
+	var bestIP string
+	var minLatency time.Duration = 100 * time.Second
+
+	fmt.Println("A analisar redes de satélites disponíveis...")
+	fmt.Println("------------------------------------------------")
+
+	for _, ip := range ips {
+		ip = strings.TrimSpace(ip)
+		if ip == "" {
+			continue
+		}
+
+		latency, err := checkLatency(ip)
+		if err != nil {
+			fmt.Printf("[FALHA] %s: Inacessível (%v)\n", ip, err)
+			continue
+		}
+
+		fmt.Printf("[OK] %s: Latência = %v\n", ip, latency)
+
+		if latency < minLatency {
+			minLatency = latency
+			bestIP = ip
+		}
+	}
+	fmt.Println("------------------------------------------------")
+
+	return bestIP
 }
 
 func main() {
-    // flags comuns
-    roverID    := flag.String("id", "", "identificador do rover (ex.: RoverThat)")
+	roverID := flag.String("id", "", "identificador do rover")
+	// Agora o padrão é apenas o IP, sem a porta
+	serverList := flag.String("servers", "10.0.7.10", "lista de IPs dos satélites")
 
-    // servidor TCP (telemetria)
-    tcpServer  := flag.String("tcp-server", "10.0.7.10:9999", "endereco TCP da Nave-Mae para TS")
+	flag.Parse()
 
-    // servidor UDP (missoes)
-    udpServer  := flag.String("udp-server", "10.0.7.10:9999", "endereco UDP da Nave-Mae para missoes")
+	if *roverID == "" {
+		log.Fatalf("Erro: roverID obrigatorio (usa -id <RoverID>)")
+	}
 
-    flag.Parse()
+	servers := strings.Split(*serverList, ",")
+	if len(servers) == 0 {
+		log.Fatalf("Erro: Nenhum servidor especificado.")
+	}
 
-    if *roverID == "" {
-        log.Fatalf("roverID obrigatorio (usa -id <RoverID>)")
-    }
+	bestIP := findBestServer(servers)
 
-    errCh := make(chan error, 2)
+	if bestIP == "" {
+		log.Fatalf("ERRO CRÍTICO: Nenhum satélite está acessível! A abortar missão.")
+	}
 
-    // --- goroutine para RECEBER missoes via UDP ---
-    go func() {
-        errCh <- runUDPRover(*udpLocal, *udpServer)
-    }()
+	fmt.Printf("Rota Selecionada: %s (Melhor Sinal)\n\n", bestIP)
 
-    // --- goroutine para ENVIAR telemetria via TCP ---
-    go func() {
-        errCh <- runTCPRover(*roverID, *tcpServer)
-    }()
+	errCh := make(chan error, 2)
 
-    // se uma das goroutines morrer com erro, termina o programa
-    if err := <-errCh; err != nil {
-        log.Fatalf("rover terminou com erro: %v", err)
-    }
+	// Inicia UDP na porta estática 9998
+	go func() {
+		// Constrói string "IP:9998"
+		udpAddr := fmt.Sprintf("%s:%s", bestIP, UdpPort)
+		errCh <- runUDPRover(udpAddr)
+	}()
+
+	// Inicia TCP na porta estática 9999
+	go func() {
+		// Constrói string "IP:9999"
+		tcpAddr := fmt.Sprintf("%s:%s", bestIP, TcpPort)
+		errCh <- runTCPRover(*roverID, tcpAddr)
+	}()
+
+	if err := <-errCh; err != nil {
+		log.Fatalf("Rover terminou com erro: %v", err)
+	}
 }

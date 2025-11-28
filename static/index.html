@@ -1,0 +1,36 @@
+<!-- index.html -->
+<!DOCTYPE html>
+<html lang="pt">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Nave-Mãe Dashboard</title>
+        <link rel="stylesheet" href="style.css">
+    </head>
+    
+    <body>
+        <h1>NAVE-MÃE: MONITORAMENTO</h1>
+        <div class="dashboard-container">
+            <div class="panel">
+                <h2>Telemetria em Tempo Real</h2>
+                    <div id="telemetry-container">
+                <p style="text-align:center; color:#484f58;">Aguardando sinal dos rovers...</p>
+            </div>
+        </div>
+
+
+        <div class="panel">
+            <h2>Log de Missões & Reports</h2>
+                <div id="report-list"></div>
+            </div>
+        </div>
+
+
+        <div id="status-bar">
+            Status da Conexão: <span id="connection-status" style="color:orange">Conectando...</span>
+        </div>
+
+
+        <script src="main.js"></script>
+    </body>
+</html>

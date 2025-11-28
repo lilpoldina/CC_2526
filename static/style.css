@@ -1,0 +1,131 @@
+/* ESTILOS GERAIS */
+    
+        /* --- ESTILOS GERAIS (TEMA ESCURO) --- */
+        body {
+            font-family: 'Segoe UI', 'Courier New', monospace;
+            background-color: #0d1117;
+            color: #c9d1d9;
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        h1 {
+            text-align: center;
+            color: #58a6ff;
+            border-bottom: 1px solid #30363d;
+            padding-bottom: 15px;
+            margin-bottom: 20px;
+        }
+
+        /* --- GRID DE LAYOUT --- */
+        .dashboard-container {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+
+        .panel {
+            flex: 1;
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+            padding: 20px;
+            min-width: 300px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+
+        .panel h2 {
+            margin-top: 0;
+            color: #8b949e;
+            font-size: 1.2rem;
+            border-bottom: 1px solid #21262d;
+            padding-bottom: 10px;
+        }
+
+        /* --- CARDS DE TELEMETRIA --- */
+        .rover-card {
+            background-color: #21262d;
+            margin-bottom: 15px;
+            padding: 15px;
+            border-radius: 6px;
+            border-left: 5px solid #238636;
+            transition: transform 0.2s;
+        }
+
+        .rover-card:hover {
+            transform: translateX(5px);
+        }
+
+        .rover-card.danger {
+            border-left-color: #da3633;
+        }
+
+        .rover-header {
+            font-weight: bold;
+            font-size: 1.1em;
+            color: #f0f6fc;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .rover-stats {
+            margin-top: 10px;
+            font-size: 0.9em;
+            color: #8b949e;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+        }
+
+        /* --- LOG DE REPORTS --- */
+        #report-list {
+            max-height: 500px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+        }
+
+        .log-entry {
+            padding: 8px 0;
+            border-bottom: 1px solid #30363d;
+            font-size: 0.85em;
+            display: flex;
+            flex-direction: column;
+            animation: fadeIn 0.5s;
+        }
+
+        .log-meta {
+            color: #58a6ff;
+            font-weight: bold;
+            margin-bottom: 2px;
+        }
+
+        .log-msg { color: #c9d1d9; }
+
+        .log-time {
+            font-size: 0.8em;
+            color: #484f58;
+            align-self: flex-end;
+        }
+
+        /* --- RODAPÉ --- */
+        #status-bar {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 0.8em;
+            color: #8b949e;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0d1117; }
+        ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #58a6ff; }

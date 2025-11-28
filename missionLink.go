@@ -52,7 +52,6 @@ func NewPacketMissao(TipoPacote int32, IdMissao int32, IdRover int32, TipodeArea
 }
 
 func (p PacketMissao) Pack() ([]byte, error) {
-	//Implement packing logic
 	buf := new(bytes.Buffer)
 	if err := binary.Write(buf, binary.LittleEndian, int32(p.TipoPacket)); err != nil {
 		return nil, err
@@ -66,6 +65,7 @@ func (p PacketMissao) Pack() ([]byte, error) {
 	if err := binary.Write(buf, binary.LittleEndian, int32(p.TipoArea)); err != nil {
 		return nil, err
 	}
+
 	areaData, err := p.AreaMissao.Pack()
 	if err != nil {
 		return nil, err
@@ -73,6 +73,7 @@ func (p PacketMissao) Pack() ([]byte, error) {
 	if _, err := buf.Write(areaData); err != nil {
 		return nil, err
 	}
+
 	if err := binary.Write(buf, binary.LittleEndian, int32(p.TipoTarefa)); err != nil {
 		return nil, err
 	}
@@ -157,7 +158,6 @@ func (p *PacketMissao) Unpack(data []byte) error {
 	}
 
 	p.InformacaoAdicional = string(infoData)
-
 	return nil
 }
 
@@ -181,32 +181,18 @@ type AreaCircular struct {
 
 func (a *AreaRectangular) Pack() ([]byte, error) {
 	buf := new(bytes.Buffer)
-	if err := binary.Write(buf, binary.LittleEndian, int32(a.P1X)); err != nil {
-		return nil, err
-	}
-	if err := binary.Write(buf, binary.LittleEndian, int32(a.P1Y)); err != nil {
-		return nil, err
-	}
-	if err := binary.Write(buf, binary.LittleEndian, int32(a.P2X)); err != nil {
-		return nil, err
-	}
-	if err := binary.Write(buf, binary.LittleEndian, int32(a.P2Y)); err != nil {
-		return nil, err
-	}
+	binary.Write(buf, binary.LittleEndian, int32(a.P1X))
+	binary.Write(buf, binary.LittleEndian, int32(a.P1Y))
+	binary.Write(buf, binary.LittleEndian, int32(a.P2X))
+	binary.Write(buf, binary.LittleEndian, int32(a.P2Y))
 	return buf.Bytes(), nil
 }
 
 func (a *AreaCircular) Pack() ([]byte, error) {
 	buf := new(bytes.Buffer)
-	if err := binary.Write(buf, binary.LittleEndian, int32(a.CenterX)); err != nil {
-		return nil, err
-	}
-	if err := binary.Write(buf, binary.LittleEndian, int32(a.CenterY)); err != nil {
-		return nil, err
-	}
-	if err := binary.Write(buf, binary.LittleEndian, int32(a.Radius)); err != nil {
-		return nil, err
-	}
+	binary.Write(buf, binary.LittleEndian, int32(a.CenterX))
+	binary.Write(buf, binary.LittleEndian, int32(a.CenterY))
+	binary.Write(buf, binary.LittleEndian, int32(a.Radius))
 	return buf.Bytes(), nil
 }
 

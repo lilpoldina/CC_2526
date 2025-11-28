@@ -1,30 +1,45 @@
 package main
 
-import{
-	"time"
+import (
 	"math"
-}
+	"sync"
+	"time"
+)
 
 type MissionRuntime struct {
 	missao PacketMissao
-	start time.Time
+	start  time.Time
 }
 
-var{
+var (
+	// Mutex para proteger o acesso concorrente (TCP lê, UDP escreve)
+	mu sync.Mutex
+
 	currentMission *MissionRuntime
 
-	posX float32 = 0
-	posY float32 = 0
+	posX    float32 = 0
+	posY    float32 = 0
 	battery float32 = 100
-	state = "idle"
+	state   string  = "idle"
+)
+
+func SetMission(p PacketMissao) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	// CORREÇÃO: Usar chavetas {} e dois pontos :
+	currentMission = &MissionRuntime{
+		missao: p,
+		start:  time.Now(),
+	}
+	state = "em_missao"
 }
 
-func SetMission(p PacketMissao){
-	currentMission = &MissionRuntime{
-		missao = p,
-		start = time.Now(),
-	}
-	state = "em missao"
+// Função para o TCP ler dados de forma segura
+func GetTelemetryData() (float32, float32, float32, string) {
+	mu.Lock()
+	defer mu.Unlock()
+	return posX, posY, battery, state
 }
 
 func centroDaArea(a Area) (float64, float64) {
@@ -41,20 +56,24 @@ func centroDaArea(a Area) (float64, float64) {
 }
 
 func stepMission() {
-	// Sem missão → nada a fazer
+	mu.Lock()
+	defer mu.Unlock()
+
+	// Sem missão -> nada a fazer
 	if currentMission == nil {
-		if state == "" {
+		if state != "low_battery" {
 			state = "idle"
 		}
 		return
 	}
 
-	m := currentMission.Missao
+	// CORREÇÃO: Aceder aos campos em minúsculo (missao, start)
+	m := currentMission.missao
 
 	// Se a duracao ja passou, damos como concluida
 	if m.Duracao > 0 {
-		if time.Since(currentMission.Start) > time.Duration(m.Duracao)*time.Second {
-			state = "concluida"
+		if time.Since(currentMission.start) > time.Duration(m.Duracao)*time.Second {
+			state = "idle"
 			currentMission = nil
 			return
 		}
@@ -70,16 +89,16 @@ func stepMission() {
 	// 1) Obter o alvo com base na AreaMissao
 	targetX, targetY := centroDaArea(m.AreaMissao)
 
-	dx := targetX - posX
-	dy := targetY - posY
+	dx := float64(targetX) - float64(posX)
+	dy := float64(targetY) - float64(posY)
 	dist := math.Hypot(dx, dy)
 
 	// 2) Se ainda estamos longe do alvo, andar na direcao do centro
-	if dist >= 0.1 {
+	if dist >= 0.5 {
 		// velocidade base
 		step := 0.5
 
-		// ajustar “estilo” consoante TipoTarefa
+		// ajustar "estilo" consoante TipoTarefa
 		switch m.TipoTarefa {
 		case 1: // coleta de amostras
 			step = 0.3
@@ -87,12 +106,12 @@ func stepMission() {
 			step = 0.6
 		case 3: // análise ambiental
 			step = 0.25
-		case 4: // 4ª tarefa (TBD)
+		default:
 			step = 0.5
 		}
 
-		posX += step * dx / dist
-		posY += step * dy / dist
+		posX += float32(step * dx / dist)
+		posY += float32(step * dy / dist)
 
 		// consumo de bateria por movimento
 		battery -= 0.2
@@ -104,19 +123,8 @@ func stepMission() {
 		return
 	}
 
-	// 3) Já estamos “dentro” da area -> comportamento parado mas a trabalhar
-	switch m.TipoTarefa {
-	case 1:
-		state = "coleta_amostras"
-	case 2:
-		state = "captura_imagens"
-	case 3:
-		state = "analise_ambiental"
-	case 4:
-		state = "tarefa_extra"
-	default:
-		state = "em_missao"
-	}
+	// 3) Já estamos "dentro" da area -> comportamento parado mas a trabalhar
+	state = "em_missao"
 
 	// parado mas a gastar um bocadinho de bateria
 	battery -= 0.05
