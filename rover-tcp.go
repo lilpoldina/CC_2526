@@ -2,7 +2,6 @@
 
 	import (
 		"encoding/binary"
-		"encoding/json"
 		"fmt"
 		"io"
 		"log"
@@ -79,8 +78,6 @@
 		defer conn.Close()
 		log.Printf("Rover %s ligado à Nave-Mae em %s", roverID, server)
 
-		enc := json.NewEncoder(conn)
-
 		for {
 			// Atualiza a simulação da missão (movimento, bateria, etc)
 			stepMission()
@@ -98,9 +95,8 @@
 				Battery: bat,
 			}
 
-			if err := enc.Encode(&t); err != nil {
-				log.Printf("erro a enviar telemetria: %v", err)
-				return fmt.Errorf("erro a enviar telemetria: %w", err)
+			if err := writeTelemetryBinary(conn, t); err != nil {
+				return fmt.Errorf("erro a enviar telemetria binária: %w", err)
 			}
 
 			// log.Printf("TS enviado: rover=%s x=%.2f y=%.2f state=%s bat=%.1f%%",

@@ -20,7 +20,7 @@ func main() {
 	}
 	defer udpConn.Close()
 
-	log.Println("🚀 [UDP] Controle de Missão na porta 9999")
+	log.Println("🚀 [UDP] Controlo de Missão na porta 9999")
 
 	// Escuta pacotes UDP em background
 	go StartUDPServer(udpConn)

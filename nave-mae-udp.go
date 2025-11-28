@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"strconv"
 	"sync"
 )
 
@@ -146,7 +147,38 @@ func HandleUDPMenu(conn *net.UDPConn) {
 				}
 				UDPMutex.Unlock()
 			} else if cmd == "2" {
-				sendMissionLogic(conn)
+				UDPMutex.Lock()
+				var availableRovers []*Session
+				fmt.Println("Rovers prontos para missão (ESTABLISHED):")
+				i := 1
+				for _, s := range UDPSessions {
+					if s.State == "ESTABLISHED" {
+						fmt.Printf("  %d. %s\n", i, s.Addr.String())
+						availableRovers = append(availableRovers, s)
+						i++
+					}
+				}
+				UDPMutex.Unlock()
+
+				if len(availableRovers) == 0 {
+					fmt.Println("Nenhum rover disponível.")
+					continue
+				}
+
+				fmt.Print("Escolha o número do rover para enviar a missão (ou 'c' para cancelar): ")
+				if scanner.Scan() {
+					choiceStr := strings.TrimSpace(scanner.Text())
+					if choiceStr == "c" || choiceStr == "" {
+						continue
+					}
+					choice, err := strconv.Atoi(choiceStr)
+					if err != nil || choice < 1 || choice > len(availableRovers) {
+						fmt.Println("Escolha inválida.")
+						continue
+					}
+					target := availableRovers[choice-1]
+					sendMissionLogic(conn, target)
+				}
 			} else if cmd == "3" {
 				os.Exit(0)
 			}
@@ -154,22 +186,7 @@ func HandleUDPMenu(conn *net.UDPConn) {
 	}
 }
 
-func sendMissionLogic(conn *net.UDPConn) {
-	UDPMutex.Lock()
-	var target *Session
-	for _, s := range UDPSessions {
-		if s.State == "ESTABLISHED" {
-			target = s
-			break
-		}
-	}
-	UDPMutex.Unlock()
-
-	if target == nil {
-		fmt.Println(" Nenhum rover pronto (ESTABLISHED).")
-		return
-	}
-
+func sendMissionLogic(conn *net.UDPConn, target *Session) {
 	fmt.Printf("Enviando missão para %s...\n", target.Addr)
 
 	area := &AreaRectangular{P1X: 10, P1Y: 10, P2X: 80, P2Y: 80}

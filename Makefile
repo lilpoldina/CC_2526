@@ -36,10 +36,16 @@ rover:
 
 # 3. Compilar o executável da Nave-Mãe (cria um arquivo binário)
 build:
-	@echo " Compilando servidor..."
+	make build-server
+	make build-rover
+
+build-server:
+	@echo " Compilando Nave-Mãe (Servidor)..."
 	go build -o $(BINARY_NAME) $(SERVER_FILES)
-	@echo " Compilado com sucesso! Execute ./$(BINARY_NAME)"
-	go build -id $(ID) -servers "$(SERVERS)"
+
+build-rover:
+	@echo " Compilando Simulador de Rover..."
+	go build -o rover_sim $(ROVER_FILES)
 
 # 4. Limpar arquivos temporários e binários
 clean:
@@ -56,6 +62,8 @@ deps:
 help:
 	@echo "Comandos disponíveis:"
 	@echo "  make run    - Roda o servidor (Nave-Mãe)"
-	@echo "  make rover  - Roda um simulador de Rover"
-	@echo "  make build  - Compila o servidor num executável"
+	@echo "  make rover  - Roda um simulador de Rover (ex: make rover ID=RoverX)"
+	@echo "  make build  - Compila o servidor e o rover em executáveis"
+	@echo "  make build-server - Compila apenas o servidor"
+	@echo "  make build-rover  - Compila apenas o rover"
 	@echo "  make clean  - Remove arquivos compilados"
