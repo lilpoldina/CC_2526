@@ -1,4 +1,4 @@
-package main
+package navemae
 
 import (
 	"bytes"
@@ -8,6 +8,8 @@ import (
 	"math"
 	"net"
 	"time"
+
+	"ProjetoCC-G0/pkg/shared"
 )
 
 func StartTCPServer() {
@@ -57,7 +59,7 @@ func handleTCPConnection(conn net.Conn) {
 			return // Cliente desconectou ou ocorreu um erro
 		}
 
-		var msg Telemetry
+		var msg shared.TelemetryDashboard
 
 		// Descodifica o RoverID (primeiros 16 bytes)
 		// TrimRight remove os bytes nulos (0) do final da string

@@ -3,14 +3,16 @@ package main
 import (
 	"log"
 	"net"
+	
+	"ProjetoCC-G0/internal/nave-mae"
 )
 
 func main() {
 	// 1. Inicia TCP em Background
-	go StartTCPServer()
+	go navemae.StartTCPServer()
 
 	// 2. Inicia Web Server em Background
-	go StartHTTPServer()
+	go navemae.StartHTTPServer()
 
 	// 3. Inicia UDP e Menu
 	udpAddr, _ := net.ResolveUDPAddr("udp", ":9999")
@@ -23,9 +25,9 @@ func main() {
 	log.Println("🚀 [UDP] Controlo de Missão na porta 9999")
 
 	// Escuta pacotes UDP em background
-	go StartUDPServer(udpConn)
+	go navemae.StartUDPServer(udpConn)
 
 	// Inicia o Menu na thread principal (bloqueia aqui)
 
-	HandleUDPMenu(udpConn)
+	navemae.HandleUDPMenu(udpConn)
 }	

@@ -1,19 +1,11 @@
-package main
+package navemae
 
 import (
 	"sync"
 	"time"
-)
 
-// Estruturas de Dados
-type Telemetry struct {
-	RoverID string    `json:"rover_id"`
-	X       float64   `json:"x"`
-	Y       float64   `json:"y"`
-	State   string    `json:"state"`
-	Battery float64   `json:"battery"`
-	Time    time.Time `json:"time"`
-}
+	"ProjetoCC-G0/pkg/shared"
+)
 
 type ReportLog struct {
 	RoverIP string    `json:"rover_ip"`
@@ -22,13 +14,13 @@ type ReportLog struct {
 }
 
 type DashboardData struct {
-	Rovers  map[string]Telemetry `json:"telemetry"`
+	Rovers  map[string]shared.TelemetryDashboard `json:"telemetry"`
 	Reports []ReportLog          `json:"reports"`
 }
 
 // Variáveis Globais (O "Banco de Dados" em memória)
 var (
-	RoverTelemetry = make(map[string]Telemetry)
+	RoverTelemetry = make(map[string]shared.TelemetryDashboard)
 	MissionReports = make([]ReportLog, 0)
 	GlobalMutex    sync.Mutex
 )

@@ -1,9 +1,10 @@
-package main
+package rover
 
 import (
 	"fmt"
 	"net"
-	
+
+	"ProjetoCC-G0/pkg/shared"
 )
 
 // =====================================================
@@ -43,7 +44,7 @@ func doHandshake(conn *net.UDPConn) error {
 	return nil
 }
 
-func runUDPRover(server string) error {
+func RunUDPRover(r *Rover, server string) error {
 	serverAddr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
 		return fmt.Errorf("erro no endereço (%s) : %w", server, err)
@@ -71,7 +72,7 @@ func runUDPRover(server string) error {
 		}
 		fmt.Printf("BYTES RECEBIDOS (%d): %v\n", n, buf[:n])
 		// 1. Criar uma variável vazia para receber os dados
-		var missao PacketMissao
+		var missao shared.PacketMissao
 
 		// 2. Chamar o Unpack sobre essa variável
 		// Passamos apenas os bytes válidos (buf[:n])
@@ -82,7 +83,7 @@ func runUDPRover(server string) error {
 			continue
 		}
 
-		SetMission(missao) //comeca a simulacao
+		r.SetMission(missao) //comeca a simulacao
 
 		// 3. Sucesso! Pode imprimir a struct
 		// %+v imprime o nome dos campos e os valores
@@ -97,4 +98,3 @@ func runUDPRover(server string) error {
 		}
 	}
 }
-

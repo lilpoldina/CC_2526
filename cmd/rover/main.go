@@ -7,6 +7,8 @@ import (
 	"net"
 	"strings"
 	"time"
+
+	"ProjetoCC-G0/internal/rover"
 )
 
 // Definição das Portas Estáticas
@@ -87,20 +89,23 @@ func main() {
 
 	fmt.Printf("Rota Selecionada: %s (Melhor Sinal)\n\n", bestIP)
 
+	// CRIA A INSTÂNCIA DO ROVER!
+	theRover := rover.NewRover()
+
 	errCh := make(chan error, 2)
 
 	// Inicia UDP na porta estática 9998
 	go func() {
 		// Constrói string "IP:9998"
 		udpAddr := fmt.Sprintf("%s:%s", bestIP, UdpPort)
-		errCh <- runUDPRover(udpAddr)
+		errCh <- rover.RunUDPRover(theRover, udpAddr)
 	}()
 
 	// Inicia TCP na porta estática 9999
 	go func() {
 		// Constrói string "IP:9999"
 		tcpAddr := fmt.Sprintf("%s:%s", bestIP, TcpPort)
-		errCh <- runTCPRover(*roverID, tcpAddr)
+		errCh <- rover.RunTCPRover(theRover, *roverID, tcpAddr)
 	}()
 
 	if err := <-errCh; err != nil {

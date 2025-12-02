@@ -1,13 +1,15 @@
-package main
+package navemae
 
 import (
 	"bufio"
 	"fmt"
 	"net"
 	"os"
-	"strings"
 	"strconv"
+	"strings"
 	"sync"
+
+	"ProjetoCC-G0/pkg/shared"
 )
 
 // Session representa um cliente/rover conectado
@@ -215,8 +217,8 @@ func HandleUDPMenu(conn *net.UDPConn) {
 func sendMissionLogic(conn *net.UDPConn, target *Session, missionType int32, missionInfo string) {
 	fmt.Printf("Enviando missão '%s' para %s...\n", missionInfo, target.Addr)
 
-	area := &AreaRectangular{P1X: 10, P1Y: 10, P2X: 80, P2Y: 80}
-	missao := NewPacketMissao(1, 101, 7, 0, area, missionType, 3600, 1, 5, missionInfo)
+	area := &shared.AreaRectangular{P1X: 10, P1Y: 10, P2X: 80, P2Y: 80}
+	missao := shared.NewPacketMissao(1, 101, 7, 0, area, missionType, 3600, 1, 5, missionInfo)
 
 	data, err := missao.Pack()
 	if err != nil {

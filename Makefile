@@ -1,15 +1,13 @@
-# Nome do executável final
-BINARY_NAME=navemae
+# Nomes dos executáveis finais
+SERVER_BINARY_NAME=navemae
+ROVER_BINARY_NAME=rover
 
-# Lista de arquivos que compõem o SERVIDOR (Nave-Mãe)
-SERVER_FILES=main.go missionLink.go globals.go nave-mae-tcp.go nave-mae-udp.go websocket.go udp-garantias.go
+# Caminhos para os pacotes principais (onde está o main.go de cada um)
+SERVER_PKG=./cmd/nave-mae
+ROVER_PKG=./cmd/rover
 
-# Lista de arquivos que compõem o ROVER (Simulador)
-# Nota: Incluímos missionLink.go aqui para ele ter acesso à struct PacketMissao
-ROVER_FILES=roverMain.go rover-tcp.go rover-udp.go missionSim.go missionLink.go
-
+# Variáveis para configurar o rover
 ID ?= Rover1
-# Define os IPs dos dois satélites (ou interfaces) da Nave-Mãe
 SAT1 ?= 0.0.0.0
 SAT2 ?= 127.0.0.1
 
@@ -24,15 +22,15 @@ all: build
 
 # 1. Rodar a Nave-Mãe (Servidor)
 run:
-	@echo " Iniciando Nave-Mãe..."
-	go run $(SERVER_FILES)
+	@echo "🚀 Iniciando Nave-Mãe..."
+	go run $(SERVER_PKG)
 
 # 2. Rodar o Simulador de Rover (Cliente)
 # Passa a lista de IPs (as portas são adicionadas pelo programa)
 rover:
-	@echo " Iniciando Rover $(ID)..."
-	@echo " A procurar sinal em: $(SERVERS)"
-	go run $(ROVER_FILES) -id $(ID) -servers "$(SERVERS)"
+	@echo "🛰️  Iniciando Rover $(ID)..."
+	@echo "📡 A procurar sinal em: $(SERVERS)"
+	go run $(ROVER_PKG) -id $(ID) -servers "$(SERVERS)"
 
 # 3. Compilar o executável da Nave-Mãe (cria um arquivo binário)
 build:
@@ -40,19 +38,19 @@ build:
 	make build-rover
 
 build-server:
-	@echo " Compilando Nave-Mãe (Servidor)..."
-	go build -o $(BINARY_NAME) $(SERVER_FILES)
+	@echo "📦 Compilando Nave-Mãe (Servidor)..."
+	go build -o $(SERVER_BINARY_NAME) $(SERVER_PKG)
 
 build-rover:
-	@echo " Compilando Simulador de Rover..."
-	go build -o rover_sim $(ROVER_FILES)
+	@echo "📦 Compilando Simulador de Rover..."
+	go build -o $(ROVER_BINARY_NAME) $(ROVER_PKG)
 
 # 4. Limpar arquivos temporários e binários
 clean:
-	@echo " Limpando..."
+	@echo "🧹 Limpando..."
 	go clean
-	rm -f $(BINARY_NAME)
-	rm -f rover_sim
+	rm -f $(SERVER_BINARY_NAME)
+	rm -f $(ROVER_BINARY_NAME)
 
 # 5. Instalar dependências (caso uses go.mod)
 deps:
@@ -67,3 +65,6 @@ help:
 	@echo "  make build-server - Compila apenas o servidor"
 	@echo "  make build-rover  - Compila apenas o rover"
 	@echo "  make clean  - Remove arquivos compilados"
+
+# Declara alvos que não são ficheiros para que o make os execute sempre
+.PHONY: all run rover build clean deps help
