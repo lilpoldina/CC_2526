@@ -8,13 +8,13 @@ import (
 )
 
 func main() {
-	// 1. Inicia TCP em Background
+	// inicia TCP em background
 	go navemae.StartTCPServer()
 
-	// 2. Inicia Web Server em Background
+	// inicia Web Server em background
 	go navemae.StartHTTPServer()
 
-	// 3. Inicia UDP e Menu
+	// inicia UDP e o menu
 	udpAddr, _ := net.ResolveUDPAddr("udp", ":9999")
 	udpConn, err := net.ListenUDP("udp", udpAddr)
 	if err != nil {
@@ -24,10 +24,10 @@ func main() {
 
 	log.Println("🚀 [UDP] Controlo de Missão na porta 9999")
 
-	// Escuta pacotes UDP em background
+	// escuta pacotes UDP em background
 	go navemae.StartUDPServer(udpConn)
 
-	// Inicia o Menu na thread principal (bloqueia aqui)
+	// inicia o menu na thread principal (bloqueia aqui)
 
 	navemae.HandleUDPMenu(udpConn)
 }	

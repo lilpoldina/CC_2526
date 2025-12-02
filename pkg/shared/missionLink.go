@@ -6,11 +6,13 @@ import (
 	"fmt"
 )
 
+// define a interface para pacotes que podem ser empacotados e desempacotados
 type PacketI interface {
 	Pack() ([]byte, error)
 	Unpack(data []byte) error
 }
 
+// imprime os dados de um pacote empacotado
 func PrintPackedPacket(p PacketI) {
 	data, err := p.Pack()
 	if err != nil {
@@ -20,6 +22,7 @@ func PrintPackedPacket(p PacketI) {
 	fmt.Println("Packed Data:", data)
 }
 
+// representa um pacote de dados de missao
 type PacketMissao struct {
 	TipoPacket          int32
 	IDMissao            int32
@@ -33,6 +36,7 @@ type PacketMissao struct {
 	InformacaoAdicional string
 }
 
+// cria um novo pacote de missao com os dados fornecidos
 func NewPacketMissao(TipoPacote int32, IdMissao int32, IdRover int32, TipodeArea int32,
 	AreadaMissao Area, TipodeTarefa int32, DuracaoMissao int32, TipodeAtualizacao int32,
 	TempodeAtualizacao int32, InformacaoExtra string) *PacketMissao {
@@ -51,6 +55,7 @@ func NewPacketMissao(TipoPacote int32, IdMissao int32, IdRover int32, TipodeArea
 	return pacote
 }
 
+// empacota o packetmissao para uma slice de bytes
 func (p PacketMissao) Pack() ([]byte, error) {
 	buf := new(bytes.Buffer)
 	if err := binary.Write(buf, binary.LittleEndian, p.TipoPacket); err != nil {
@@ -96,6 +101,7 @@ func (p PacketMissao) Pack() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// desempacota uma slice de bytes para o packetmissao
 func (p *PacketMissao) Unpack(data []byte) error {
 	buf := bytes.NewReader(data)
 	if err := binary.Read(buf, binary.LittleEndian, &p.TipoPacket); err != nil {
@@ -161,11 +167,13 @@ func (p *PacketMissao) Unpack(data []byte) error {
 	return nil
 }
 
+// define a interface para areas que podem ser empacotadas e desempacotadas
 type Area interface {
 	Pack() ([]byte, error)
 	Unpack(data []byte) error
 }
 
+// representa uma area rectangular definida por dois pontos
 type AreaRectangular struct {
 	P1X float32
 	P1Y float32
@@ -173,14 +181,17 @@ type AreaRectangular struct {
 	P2Y float32
 }
 
+// representa uma area circular definida por um centro e um raio
 type AreaCircular struct {
 	CenterX float32
 	CenterY float32
 	Radius  float32
 }
 
+// empacota a arearectangular para uma slice de bytes
 func (a *AreaRectangular) Pack() ([]byte, error) {
 	buf := new(bytes.Buffer)
+	// a ordem de escrita e importante para a consistencia do empacotamento
 	binary.Write(buf, binary.LittleEndian, a.P1X)
 	binary.Write(buf, binary.LittleEndian, a.P1Y)
 	binary.Write(buf, binary.LittleEndian, a.P2X)
@@ -188,14 +199,17 @@ func (a *AreaRectangular) Pack() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// empacota a areacircular para uma slice de bytes
 func (a *AreaCircular) Pack() ([]byte, error) {
 	buf := new(bytes.Buffer)
+	// a ordem de escrita e importante para a consistencia do empacotamento
 	binary.Write(buf, binary.LittleEndian, a.CenterX)
 	binary.Write(buf, binary.LittleEndian, a.CenterY)
 	binary.Write(buf, binary.LittleEndian, a.Radius)
 	return buf.Bytes(), nil
 }
 
+// desempacota uma slice de bytes para a arearectangular
 func (a *AreaRectangular) Unpack(data []byte) error {
 	buf := bytes.NewReader(data)
 	if err := binary.Read(buf, binary.LittleEndian, &a.P1X); err != nil {
@@ -213,6 +227,7 @@ func (a *AreaRectangular) Unpack(data []byte) error {
 	return nil
 }
 
+// desempacota uma slice de bytes para a areacircular
 func (a *AreaCircular) Unpack(data []byte) error {
 	buf := bytes.NewReader(data)
 	if err := binary.Read(buf, binary.LittleEndian, &a.CenterX); err != nil {

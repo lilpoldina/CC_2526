@@ -12,6 +12,7 @@ import (
 	"ProjetoCC-G0/pkg/shared"
 )
 
+// inicia o servidor tcp para escutar telemetria dos rovers
 func StartTCPServer() {
 	addr := "0.0.0.0:9998"
 	ln, err := net.Listen("tcp", addr)
@@ -26,6 +27,7 @@ func StartTCPServer() {
 			log.Println("Erro TCP Accept:", err)
 			continue
 		}
+		// lanca uma goroutine para cada rover que se conecta
 		go handleTCPConnection(conn)
 	}
 }
@@ -43,43 +45,44 @@ func decodeState(b byte) string {
 	}
 }
 
+// gere a conexao com um unico rover
 func handleTCPConnection(conn net.Conn) {
 	defer conn.Close()
-	// O pacote binário tem um tamanho fixo de 29 bytes:
+	// o pacote binario tem um tamanho fixo de 29 bytes:
 	// ID (16) + State (1) + X (4) + Y (4) + Battery (4)
 	buf := make([]byte, 29)
 
 	for {
-		// Lê exatamente 29 bytes da conexão
+		// le exatamente 29 bytes da conexão
 		_, err := io.ReadFull(conn, buf)
 		if err != nil {
 			if err != io.EOF {
 				log.Printf("Erro a ler telemetria binária de %s: %v", conn.RemoteAddr(), err)
 			}
-			return // Cliente desconectou ou ocorreu um erro
+			return // cliente desconectou ou ocorreu um erro
 		}
 
 		var msg shared.TelemetryDashboard
 
-		// Descodifica o RoverID (primeiros 16 bytes)
-		// TrimRight remove os bytes nulos (0) do final da string
+		// descodifica o roverid (primeiros 16 bytes)
+		// trimright remove os bytes nulos (0) do final da string
 		msg.RoverID = string(bytes.TrimRight(buf[0:16], "\x00"))
 		
-		// Descodifica o State (byte na posição 16)
+		// descodifica o state (byte na posicao 16)
 		msg.State = decodeState(buf[16])
 
-		// Descodifica X, Y e Battery (float32, 4 bytes cada)
-		// A struct Telemetry usa float64, por isso fazemos a conversão
+		// descodifica x, y e battery (float32, 4 bytes cada)
+		// a struct telemetry usa float64, por isso fazemos a conversao
 		bitsX := binary.BigEndian.Uint32(buf[17:21]) // X: bytes 17, 18, 19, 20
 		msg.X = float64(math.Float32frombits(bitsX))
 
 		bitsY := binary.BigEndian.Uint32(buf[21:25]) // Y: bytes 21, 22, 23, 24
 		msg.Y = float64(math.Float32frombits(bitsY))
 
-		bitsBattery := binary.BigEndian.Uint32(buf[25:29]) // Battery: bytes 25, 26, 27, 28
+		bitsBattery := binary.BigEndian.Uint32(buf[25:29]) // battery: bytes 25, 26, 27, 28
 		msg.Battery = float64(math.Float32frombits(bitsBattery))
 
-		// Adiciona o timestamp e atualiza o mapa global
+		// adiciona o timestamp e atualiza o mapa global
 		msg.Time = time.Now()
 
 		GlobalMutex.Lock()
