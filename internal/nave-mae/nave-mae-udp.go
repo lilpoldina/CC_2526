@@ -129,6 +129,28 @@ func sessionloop(conn *net.UDPConn, s *Session) {
 	}
 }
 
+// --- Funções Auxiliares para o Menu ---
+
+func readIntInput(scanner *bufio.Scanner, prompt string) (int, error) {
+	fmt.Print(prompt)
+	if scanner.Scan() {
+		input := strings.TrimSpace(scanner.Text())
+		if input == "c" {
+			return 0, fmt.Errorf("operação cancelada")
+		}
+		val, err := strconv.Atoi(input)
+		if err != nil {
+			return 0, fmt.Errorf("entrada inválida, por favor insira um número")
+		}
+		return val, nil
+	}
+	if err := scanner.Err(); err != nil {
+		return 0, fmt.Errorf("erro ao ler entrada: %w", err)
+	}
+	// Se o scanner terminar sem input (ctrl+d), consideramos cancelado
+	return 0, fmt.Errorf("operação cancelada")
+}
+
 func HandleUDPMenu(conn *net.UDPConn) {
 	scanner := bufio.NewScanner(os.Stdin)
 	for {
@@ -204,22 +226,74 @@ func HandleUDPMenu(conn *net.UDPConn) {
 							3: "Análise de composição atmosférica",
 						}
 
-						sendMissionLogic(conn, target, int32(missionType), missionDescriptions[missionType])
+						// --- Coleta de Dados da Missão ---
+						fmt.Println("\n--- Detalhes da Missão ---")
+						fmt.Println("Escolha o tipo de área:")
+						fmt.Println("  1. Retangular")
+						fmt.Println("  2. Circular")
+
+						areaType, err := readIntInput(scanner, "Tipo de área (ou 'c' para cancelar): ")
+						if err != nil {
+							fmt.Println(err)
+							continue
+						}
+
+						var areaMissao shared.Area
+						if areaType == 1 { // Retangular
+							p1x, err1 := readIntInput(scanner, "  - Ponto 1 - X: ")
+							p1y, err2 := readIntInput(scanner, "  - Ponto 1 - Y: ")
+							p2x, err3 := readIntInput(scanner, "  - Ponto 2 - X: ")
+							p2y, err4 := readIntInput(scanner, "  - Ponto 2 - Y: ")
+							if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+								fmt.Println("Entrada inválida para coordenadas.")
+								continue
+							}
+							areaMissao = &shared.AreaRectangular{P1X: int32(p1x), P1Y: int32(p1y), P2X: int32(p2x), P2Y: int32(p2y)}
+						} else if areaType == 2 { // Circular
+							cx, err1 := readIntInput(scanner, "  - Centro - X: ")
+							cy, err2 := readIntInput(scanner, "  - Centro - Y: ")
+							raio, err3 := readIntInput(scanner, "  - Raio: ")
+							if err1 != nil || err2 != nil || err3 != nil {
+								fmt.Println("Entrada inválida para coordenadas.")
+								continue
+							}
+							areaMissao = &shared.AreaCircular{CenterX: int32(cx), CenterY: int32(cy), Raio: int32(raio)}
+						} else {
+							fmt.Println("Tipo de área inválido.")
+							continue
+						}
+
+						duracao, err := readIntInput(scanner, "Duração da missão (em segundos, 0 para indefinido): ")
+						if err != nil {
+							fmt.Println(err)
+							continue
+						}
+
+						// Cria o pacote da missão com os dados inseridos
+						missao := shared.NewPacketMissao(
+							1, 101, 7, 0, // IDs e TTL padrão
+							areaMissao,
+							int32(missionType),
+							duracao,
+							1, // Tipo de atualização padrão
+							5, // Timeout padrão
+							missionDescriptions[missionType],
+						)
+
+						sendMissionPacket(conn, target, missao)
 					}
 				}
 			} else if cmd == "3" {
+				// TODO: Enviar comando FIN para todos os rovers antes de sair
 				os.Exit(0)
 			}
 		}
 	}
 }
 
-func sendMissionLogic(conn *net.UDPConn, target *Session, missionType int32, missionInfo string) {
-	fmt.Printf("Enviando missão '%s' para %s...\n", missionInfo, target.Addr)
-
-	area := &shared.AreaRectangular{P1X: 10, P1Y: 10, P2X: 80, P2Y: 80}
-	missao := shared.NewPacketMissao(1, 101, 7, 0, area, missionType, 3600, 1, 5, missionInfo)
-
+func sendMissionPacket(conn *net.UDPConn, target *Session, missao *shared.PacketMissao) {
+	fmt.Printf("Enviando missão '%s' para %s...\n", missao.Info, target.Addr)
+	
 	data, err := missao.Pack()
 	if err != nil {
 		fmt.Println("Erro ao empacotar:", err)
