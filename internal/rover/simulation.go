@@ -64,6 +64,17 @@ func centroDaArea(a shared.Area) (float64, float64) {
 	}
 }
 
+func dentroDaArea(a shared.Area, x, y float32, tipoArea int) bool {
+	switch tipoArea {
+	case 0: // rectangular
+		return (x >= a.P1X && x <= a.P2X) && (y >= a.P1Y && y <= a.P2Y)
+	case 1: // circular
+		return (a.CenterX - x)**2 + (a.CenterY - y)**2 <= (a.Raio) **2
+	default:
+		return false
+	}
+}
+
 func (r *Rover) StepMission() {
 	r.mu.Lock()
 	defer r.mu.Unlock()

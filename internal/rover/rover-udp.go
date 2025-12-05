@@ -3,7 +3,7 @@ package rover
 import (
 	"fmt"
 	"net"
-
+	"sync"
 	"ProjetoCC-G0/pkg/shared"
 )
 
@@ -44,6 +44,34 @@ func doHandshake(conn *net.UDPConn) error {
 	return nil
 }
 
+func (r bool) endedConnection(data []byte) error {
+	if string(data) == "END" {
+		fmt.Println("Conexão terminada pela Nave-Mãe.")
+		r = true
+	} else {
+		r = false
+	}
+	return nil
+}
+
+func avisoQueueCheia(conn *net.UDPConn) {
+	_, err := conn.Write([]byte("FULL"))
+	if err != nil {
+		fmt.Println("[Erro] Falha ao enviar aviso de fila cheia:", err)
+	} else {
+		fmt.Println("[Sucesso] Aviso de fila cheia enviado para a Nave-Mãe.")
+	}
+}
+
+func avisoQueueDisponivel(conn *net.UDPConn) {
+	_, err := conn.Write([]byte("SPACE"))
+	if err != nil {
+		fmt.Println("[Erro] Falha ao enviar aviso de fila disponível:", err)
+	} else {
+		fmt.Println("[Sucesso] Aviso de fila disponível enviado para a Nave-Mãe.")
+	}
+}
+
 func RunUDPRover(r *Rover, server string) error {
 	serverAddr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
@@ -63,6 +91,12 @@ func RunUDPRover(r *Rover, server string) error {
 
 	// Loop normal do cliente após handshake
 	buf := make([]byte, 40960)
+	acabou := false
+	primeiroLoop := true
+	var lmissoes sync.Mutex
+
+	queue := make(chan PacketMissao, 10)
+
 	for {
 
 		// recebe resposta
@@ -74,6 +108,10 @@ func RunUDPRover(r *Rover, server string) error {
 		// 1. Criar uma variável vazia para receber os dados
 		var missao shared.PacketMissao
 
+		/*if(acabou.endedConnection(buf[:n])){
+			break
+		}*/
+
 		// 2. Chamar o Unpack sobre essa variável
 		// Passamos apenas os bytes válidos (buf[:n])
 		err = missao.Unpack(buf[:n])
@@ -82,8 +120,6 @@ func RunUDPRover(r *Rover, server string) error {
 			fmt.Println("Erro ao desempacotar:", err)
 			continue
 		}
-
-		r.SetMission(missao) //comeca a simulacao
 
 		// 3. Sucesso! Pode imprimir a struct
 		// %+v imprime o nome dos campos e os valores
@@ -95,6 +131,33 @@ func RunUDPRover(r *Rover, server string) error {
 			fmt.Println("[Erro] Falha ao enviar ACK:", err)
 		} else {
 			fmt.Println("[Sucesso] ACK enviado para a Nave-Mãe.")
+		}
+
+		lmissoes.Lock()
+		if len(queue) == cap(queue) {
+			avisoQueueCheia(conn)
+			lmissoes.Unlock()
+			queue <- missao // bloqueia se cheio; NÃO PERDE MISSÃO
+		} else {
+			queue <- missao
+			lmissoes.Unlock()
+		}
+
+		fmt.Println("MISSÃO RECEBIDA")
+
+		if primeiroLoop {
+			go func() {
+				for !acabou{
+					lmissoes.Lock()
+					missao := <-queue
+					if len(queue) < cap(queue){
+						avisoQueueDisponivel(conn)
+					}
+					lmissoes.Unlock()
+					r.SetMission(missao)
+				}
+				}()
+				primeiroLoop = false
 		}
 	}
 }
