@@ -44,14 +44,12 @@ func doHandshake(conn *net.UDPConn) error {
 	return nil
 }
 
-func (r bool) endedConnection(data []byte) error {
+func endedConnection(data []byte) bool {
 	if string(data) == "END" {
 		fmt.Println("Conexão terminada pela Nave-Mãe.")
-		r = true
-	} else {
-		r = false
+		return true
 	}
-	return nil
+	return false
 }
 
 func avisoQueueCheia(conn *net.UDPConn) {
@@ -95,7 +93,7 @@ func RunUDPRover(r *Rover, server string) error {
 	primeiroLoop := true
 	var lmissoes sync.Mutex
 
-	queue := make(chan PacketMissao, 10)
+	queue := make(chan shared.PacketMissao, 10)
 
 	for {
 
@@ -148,12 +146,12 @@ func RunUDPRover(r *Rover, server string) error {
 		if primeiroLoop {
 			go func() {
 				for !acabou{
-					lmissoes.Lock()
+					//lmissoes.Lock()
 					missao := <-queue
 					if len(queue) < cap(queue){
 						avisoQueueDisponivel(conn)
 					}
-					lmissoes.Unlock()
+					//lmissoes.Unlock()
 					r.SetMission(missao)
 				}
 				}()
