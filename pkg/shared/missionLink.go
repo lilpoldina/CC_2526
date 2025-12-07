@@ -117,29 +117,30 @@ func (p *PacketMissao) Unpack(data []byte) error {
 		return err
 	}
 
-	if p.TipoArea == 0 {
-		area := &AreaRectangular{}
-		areaData := make([]byte, 16)
-		if _, err := buf.Read(areaData); err != nil {
-			return err
+	switch p.TipoArea {
+		case 1:
+			area := &AreaRectangular{}
+			areaData := make([]byte, 16)
+			if _, err := buf.Read(areaData); err != nil {
+				return err
+			}
+			if err := area.Unpack(areaData); err != nil {
+				return err
+			}
+			p.AreaMissao = area
+		case 2:
+			area := &AreaCircular{}
+			areaData := make([]byte, 12)
+			if _, err := buf.Read(areaData); err != nil {
+				return err
+			}
+			if err := area.Unpack(areaData); err != nil {
+				return err
+			}
+			p.AreaMissao = area
+		default:
+			return fmt.Errorf("erro no tipo de area: %d", p.TipoArea)
 		}
-		if err := area.Unpack(areaData); err != nil {
-			return err
-		}
-		p.AreaMissao = area
-	} else if p.TipoArea == 1 {
-		area := &AreaCircular{}
-		areaData := make([]byte, 12)
-		if _, err := buf.Read(areaData); err != nil {
-			return err
-		}
-		if err := area.Unpack(areaData); err != nil {
-			return err
-		}
-		p.AreaMissao = area
-	} else {
-		return fmt.Errorf("Erro no tipo de area: %d", p.TipoArea)
-	}
 
 	if err := binary.Read(buf, binary.LittleEndian, &p.TipoTarefa); err != nil {
 		return err

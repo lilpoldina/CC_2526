@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-
+	"time"
 	"ProjetoCC-G0/pkg/shared"
 )
 
@@ -19,12 +19,53 @@ type Session struct {
 	Msg     chan []byte
 	State   string
 	LastMsg []byte
+
+	TransmissionChunks [][]byte // Todos os pedaços da missão
+	ChunkIdx           int      // Qual pedaço estamos a enviar agora
+
+	Mutex   sync.Mutex
 }
 
 var (
 	UDPSessions = make(map[string]*Session)
 	UDPMutex    sync.Mutex
 )
+
+// --- Helper para adicionar Checksum ---
+func withChecksum(data []byte) []byte {
+	cks := shared.InternetChecksum(data)
+	return append(data, byte(cks), byte(cks>>8))
+}
+
+// --- Helpers para gestão segura de estado ---
+func (s *Session) safeSetState(newState string) {
+	s.Mutex.Lock()
+	defer s.Mutex.Unlock()
+	s.State = newState
+}
+
+func (s *Session) safeGetState() string {
+	s.Mutex.Lock()
+	defer s.Mutex.Unlock()
+	return s.State
+}
+
+func (s *Session) safeSetLastMsg(msg []byte) {
+	s.Mutex.Lock()
+	defer s.Mutex.Unlock()
+	s.LastMsg = msg
+}
+
+func (s *Session) initSegmentation(chunks [][]byte) {
+	s.Mutex.Lock()
+	defer s.Mutex.Unlock()
+	
+	s.TransmissionChunks = chunks
+	s.ChunkIdx = 0
+	if len(chunks) > 0 {
+		s.LastMsg = chunks[0]
+	}
+}
 
 // StartUDPServer corre em background processando pacotes da rede
 func StartUDPServer(conn *net.UDPConn) {
@@ -38,12 +79,24 @@ func StartUDPServer(conn *net.UDPConn) {
 
 		data := make([]byte, n)
 		copy(data, buf[:n])
+		
+		if !shared.CheckPacketIntegrity(data) {
+			continue
+		}
 
+		cleanData := data[:n-2]
 		key := addr.String()
 
 		UDPMutex.Lock()
 		sess, exists := UDPSessions[key]
 		if !exists {
+
+			hostIP := addr.IP.String()
+			
+			GlobalMutex.Lock()
+			RoverLestseen[hostIP] = time.Now()
+			GlobalMutex.Unlock()
+
 			sess = &Session{
 				Addr:  addr,
 				Msg:   make(chan []byte, 100),
@@ -54,42 +107,100 @@ func StartUDPServer(conn *net.UDPConn) {
 		}
 		UDPMutex.Unlock()
 
-		sess.Msg <- data
+		sess.Msg <- cleanData
 	}
 }
 
 func sessionloop(conn *net.UDPConn, s *Session) {
-	for msg := range s.Msg {
-		message := string(msg)
-		message = strings.TrimSpace(message)
+	hostIP := s.Addr.IP.String()
 
-		switch s.State {
+	for {
+		select {
+		// CASO 1: Processar mensagem UDP normal
+		case msg, ok := <-s.Msg:
+			if !ok { return }
+			
+			processUDPMessage(conn, s, msg)
+
+		// CASO 2: Verificar se o TCP ainda está vivo (A CADA 1 SEGUNDO)
+		case <-time.After(1 * time.Second):
+			GlobalMutex.Lock()
+			lastTCP, found := RoverLestseen[hostIP]
+			GlobalMutex.Unlock()
+
+			// Lógica: Se nunca vimos o TCP ou se já passou 10min desde o último TCP
+			if !found || time.Since(lastTCP) > 600*time.Second {
+				fmt.Printf("\n[MORTE SÚBITA] O Rover %s perdeu a telemetria TCP (>10min). A fechar UDP.\n> ", s.Addr)
+				
+				// Remove sessão UDP
+				UDPMutex.Lock()
+				delete(UDPSessions, s.Addr.String())
+				UDPMutex.Unlock()
+				return // Mata a goroutine UDP
+			}
+		}
+	}
+}
+
+func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte){
+	message := string(msg)
+	message = strings.TrimSpace(message)
+	
+	RoverLestseen[s.Addr.String()] = time.Now()
+	
+	switch s.safeGetState() {
 		case "NEW":
 			if message == "PPR" {
-				conn.WriteToUDP([]byte("ACK"), s.Addr)
-				
-				UDPMutex.Lock()
-				s.State = "PPR_RECEIVED"
-				UDPMutex.Unlock()
-				
-				// Chama a função que está no arquivo udp-garantias.go
-				go timeout(s, conn, "PPR_RECEIVED")
-			}
-		case "PPR_RECEIVED":
-			if message == "ACK" {
-				UDPMutex.Lock()
-				s.State = "ESTABLISHED"
-				UDPMutex.Unlock()
-				fmt.Printf("\n[!] Novo Rover Conectado: %s\n> ", s.Addr)
+				s.safeSetState("ESTABLISHED")
+			
+			// Envia ACK e inicia timer de retransmissão
+			resp := withChecksum([]byte("ACK"))
+			conn.WriteToUDP(resp, s.Addr)
+			
+			// Guarda a msg para retransmissão se necessário
+			
+			go func() {
+				// Envia 10 vezes (10 segundos)
+				for i := 0; i < 10; i++ {
+					// Verifica se a sessão ainda existe ou se já estamos a fechar
+					if s.safeGetState() == "CLOSING" {
+						return
+					}
+					
+					conn.WriteToUDP(resp, s.Addr)
+					time.Sleep(1 * time.Second)
+				}
+			}()
 			}
 		case "M_SENT":
 			if message == "ACK" {
-				fmt.Printf("\n[!] Rover %s confirmou recebimento da missão.\n> ", s.Addr)
-				
-				UDPMutex.Lock()
-				s.State = "ESTABLISHED"
-				s.LastMsg = nil
-				UDPMutex.Unlock()
+				s.Mutex.Lock() 
+				s.ChunkIdx++ // Avança para o próximo pedaço
+			
+				if s.ChunkIdx < len(s.TransmissionChunks) {
+					// AINDA HÁ DADOS: Envia o próximo pedaço
+					nextChunk := s.TransmissionChunks[s.ChunkIdx]
+
+					// Atualiza LastMsg para o timeout saber o que retransmitir
+					s.LastMsg = nextChunk
+
+					fmt.Printf("[Progresso] Enviando segmento %d/%d para %s...\n", s.ChunkIdx+1, len(s.TransmissionChunks), s.Addr)
+					conn.WriteToUDP(nextChunk, s.Addr)
+					s.Mutex.Unlock()
+
+					// Inicia o timer para este novo pedaço
+					go timeout(s, conn, "M_SENDING")
+
+				} else {
+					// ACABOU: Todos os segmentos foram confirmados
+					fmt.Printf("\n[Sucesso] Rover %s recebeu a missão completa.\n> ", s.Addr)
+
+					// Limpa memória da missão
+					s.LastMsg = nil
+					s.TransmissionChunks = nil
+					s.safeSetState("ESTABLISHED")
+					s.Mutex.Unlock()
+			}
 				
 			} else if message == "REP" {
 				AddReport(s.Addr.String(), "Missão Cumprida (REP)")
@@ -104,18 +215,17 @@ func sessionloop(conn *net.UDPConn, s *Session) {
 			case "FIN":
 				fmt.Printf("\n[Rover %s] Desconectou-se.\n> ", s.Addr)
 				
-				UDPMutex.Lock()
-				s.State = "CLOSING"
-				UDPMutex.Unlock()
+				s.safeSetState("CLOSING")
 				
 				conn.WriteToUDP([]byte("ACK"), s.Addr)
 				// Chama a função que está no udp-garantias.go
 				go timeout(s, conn, "CLOSING")
 			case "FULL":
-				s.State = "buffer_full"
+				s.safeSetState("buffer_full")	
 				conn.WriteToUDP([]byte("ACK"), s.Addr)
 			case "Empty":
-				s.State = "ESTABLISHED"
+
+				s.safeSetState("ESTABLISHED")
 				conn.WriteToUDP([]byte("ACK"), s.Addr)
 			}
 		case "CLOSING":
@@ -125,9 +235,9 @@ func sessionloop(conn *net.UDPConn, s *Session) {
 				UDPMutex.Unlock()
 				return
 			}
-		}
 	}
 }
+
 
 // --- Funções Auxiliares para o Menu ---
 
@@ -139,6 +249,26 @@ func readIntInput(scanner *bufio.Scanner, prompt string) (int, error) {
 			return 0, fmt.Errorf("operação cancelada")
 		}
 		val, err := strconv.Atoi(input)
+		if err != nil {
+			return 0, fmt.Errorf("entrada inválida, por favor insira um número")
+		}
+		return val, nil
+	}
+	if err := scanner.Err(); err != nil {
+		return 0, fmt.Errorf("erro ao ler entrada: %w", err)
+	}
+	// Se o scanner terminar sem input (ctrl+d), consideramos cancelado
+	return 0, fmt.Errorf("operação cancelada")
+}
+
+func readFloatInput(scanner *bufio.Scanner, prompt string) (float64, error) {
+	fmt.Print(prompt)
+	if scanner.Scan() {
+		input := strings.TrimSpace(scanner.Text())
+		if input == "c" {
+			return 0, fmt.Errorf("operação cancelada")
+		}
+		val, err := strconv.ParseFloat(input, 64)
 		if err != nil {
 			return 0, fmt.Errorf("entrada inválida, por favor insira um número")
 		}
@@ -167,7 +297,7 @@ func HandleUDPMenu(conn *net.UDPConn) {
 				UDPMutex.Lock()
 				fmt.Printf("Rovers conectados: %d\n", len(UDPSessions))
 				for k, s := range UDPSessions {
-					fmt.Printf("- %s [%s]\n", k, s.State)
+					fmt.Printf("- %s [%s]\n", k, s.safeGetState())
 				}
 				UDPMutex.Unlock()
 			} else if cmd == "2" {
@@ -176,7 +306,7 @@ func HandleUDPMenu(conn *net.UDPConn) {
 				fmt.Println("Rovers prontos para missão (ESTABLISHED):")
 				i := 1
 				for _, s := range UDPSessions {
-					if s.State == "ESTABLISHED" {
+					if s.safeGetState() == "ESTABLISHED" {
 						fmt.Printf("  %d. %s\n", i, s.Addr.String())
 						availableRovers = append(availableRovers, s)
 						i++
@@ -240,24 +370,24 @@ func HandleUDPMenu(conn *net.UDPConn) {
 
 						var areaMissao shared.Area
 						if areaType == 1 { // Retangular
-							p1x, err1 := readIntInput(scanner, "  - Ponto 1 - X: ")
-							p1y, err2 := readIntInput(scanner, "  - Ponto 1 - Y: ")
-							p2x, err3 := readIntInput(scanner, "  - Ponto 2 - X: ")
-							p2y, err4 := readIntInput(scanner, "  - Ponto 2 - Y: ")
+							p1x, err1 := readFloatInput(scanner, "  - Ponto 1 - X: ")
+							p1y, err2 := readFloatInput(scanner, "  - Ponto 1 - Y: ")
+							p2x, err3 := readFloatInput(scanner, "  - Ponto 2 - X: ")
+							p2y, err4 := readFloatInput(scanner, "  - Ponto 2 - Y: ")
 							if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
 								fmt.Println("Entrada inválida para coordenadas.")
 								continue
 							}
-							areaMissao = &shared.AreaRectangular{P1X: int32(p1x), P1Y: int32(p1y), P2X: int32(p2x), P2Y: int32(p2y)}
+							areaMissao = &shared.AreaRectangular{P1X: float32(p1x), P1Y: float32(p1y), P2X: float32(p2x), P2Y: float32(p2y)}
 						} else if areaType == 2 { // Circular
-							cx, err1 := readIntInput(scanner, "  - Centro - X: ")
-							cy, err2 := readIntInput(scanner, "  - Centro - Y: ")
-							raio, err3 := readIntInput(scanner, "  - Raio: ")
+							cx, err1 := readFloatInput(scanner, "  - Centro - X: ")
+							cy, err2 := readFloatInput(scanner, "  - Centro - Y: ")
+							raio, err3 := readFloatInput(scanner, "  - Raio: ")
 							if err1 != nil || err2 != nil || err3 != nil {
 								fmt.Println("Entrada inválida para coordenadas.")
 								continue
 							}
-							areaMissao = &shared.AreaCircular{CenterX: int32(cx), CenterY: int32(cy), Raio: int32(raio)}
+							areaMissao = &shared.AreaCircular{CenterX: float32(cx), CenterY: float32(cy), Radius: float32(raio)}
 						} else {
 							fmt.Println("Tipo de área inválido.")
 							continue
@@ -271,10 +401,11 @@ func HandleUDPMenu(conn *net.UDPConn) {
 
 						// Cria o pacote da missão com os dados inseridos
 						missao := shared.NewPacketMissao(
-							1, 101, 7, 0, // IDs e TTL padrão
+							1, 101, 7,
+							int32(areaType), // IDs e TTL padrão
 							areaMissao,
 							int32(missionType),
-							duracao,
+							int32(duracao),
 							1, // Tipo de atualização padrão
 							5, // Timeout padrão
 							missionDescriptions[missionType],
@@ -292,7 +423,7 @@ func HandleUDPMenu(conn *net.UDPConn) {
 }
 
 func sendMissionPacket(conn *net.UDPConn, target *Session, missao *shared.PacketMissao) {
-	fmt.Printf("Enviando missão '%s' para %s...\n", missao.Info, target.Addr)
+	fmt.Printf("Enviando missão '%d' para %s...\n", missao.IDMissao, target.Addr)
 	
 	data, err := missao.Pack()
 	if err != nil {
@@ -300,14 +431,29 @@ func sendMissionPacket(conn *net.UDPConn, target *Session, missao *shared.Packet
 		return
 	}
 
-	conn.WriteToUDP(data, target.Addr)
+	//segmentar a missao
+	rawChunks, err := shared.SegmentData(data, 1024)
+	if err != nil {
+		fmt.Printf("Erro na segmentação: %v\n", err)
+		return
+	}
 
-	UDPMutex.Lock()
-	target.LastMsg = data
-	target.State = "M_SENT"
-	UDPMutex.Unlock()
+	//add checksum
+	var finalChunks [][]byte
+	for _, chunk := range rawChunks {
+		// withChecksum é a função local da nave-mae que adiciona os 2 bytes finais
+		packet := withChecksum(chunk)
+		finalChunks = append(finalChunks, packet)
+	}
 
-	// Chama a função que está no udp-garantias.go
+	target.initSegmentation(finalChunks)
+
+	target.safeSetState("M_SENT")
+
+	target.safeSetLastMsg(finalChunks[0])
+	fmt.Printf("Enviando segmento 1 de %d...\n", len(finalChunks))
+	conn.WriteToUDP(finalChunks[0], target.Addr)
+
 	go timeout(target, conn, "M_SENT")
 
 	fmt.Println(" Pacote binário enviado! (Aguardando ACK...)")

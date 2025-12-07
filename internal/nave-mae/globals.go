@@ -20,6 +20,7 @@ type DashboardData struct {
 
 // Variáveis Globais (O "Banco de Dados" em memória)
 var (
+	RoverLestseen = make(map[string]time.Time)
 	RoverTelemetry = make(map[string]shared.TelemetryDashboard)
 	MissionReports = make([]ReportLog, 0)
 	GlobalMutex    sync.Mutex

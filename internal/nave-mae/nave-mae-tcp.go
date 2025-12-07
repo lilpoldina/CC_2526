@@ -52,6 +52,8 @@ func handleTCPConnection(conn net.Conn) {
 	// ID (16) + State (1) + X (4) + Y (4) + Battery (4)
 	buf := make([]byte, 29)
 
+	host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
+
 	for {
 		// le exatamente 29 bytes da conexão
 		_, err := io.ReadFull(conn, buf)
@@ -61,6 +63,10 @@ func handleTCPConnection(conn net.Conn) {
 			}
 			return // cliente desconectou ou ocorreu um erro
 		}
+		GlobalMutex.Lock()
+		RoverLestseen[host] = time.Now()
+		GlobalMutex.Unlock()
+
 
 		var msg shared.TelemetryDashboard
 

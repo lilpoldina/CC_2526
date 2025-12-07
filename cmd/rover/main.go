@@ -19,20 +19,26 @@ const (
 
 // checkLatency agora recebe apenas o IP e adiciona a porta TCP
 func checkLatency(ip string) (time.Duration, error) {
-	start := time.Now()
-
-	address := fmt.Sprintf("%s:%s", ip, TcpPort)
+	
+	address := net.JoinHostPort(ip, TcpPort)
 	fmt.Println(address)
+	var err error
 
-	// Tenta abrir uma conexão TCP com timeout curto
-	conn, err := net.DialTimeout("tcp", address, 1000*time.Millisecond)
-	if err != nil {
-		return 0, err
+	for i := 0; i < 10; i++ {
+		start := time.Now()
+
+		conn, err := net.DialTimeout("tcp", address, 5000*time.Millisecond)
+		
+		if err == nil {
+			defer conn.Close()
+			return time.Since(start), nil
+		}
+		
+		time.Sleep(500 * time.Millisecond)
 	}
-	defer conn.Close()
-	return time.Since(start), nil
-}
 
+	return 0, err
+}
 // findBestServer recebe lista de IPs e devolve o melhor IP
 func findBestServer(ips []string) string {
 	var bestIP string
@@ -52,6 +58,11 @@ func findBestServer(ips []string) string {
 			fmt.Printf("[FALHA] %s: Inacessível (%v)\n", ip, err)
 			continue
 		}
+
+		if latency == 0 {
+            fmt.Printf("[IGNORADO] %s: Latência 0s (Provável erro de rede/firewall)\n", ip)
+            continue
+        }
 
 		fmt.Printf("[OK] %s: Latência = %v\n", ip, latency)
 

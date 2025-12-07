@@ -7,6 +7,19 @@ import (
 	"ProjetoCC-G0/pkg/shared"
 )
 
+var (
+	RoverState string      
+	StateMutex sync.Mutex  
+)
+
+
+// Helper local para adicionar checksum antes de enviar
+func withChecksum(data []byte) []byte {
+	cks := shared.InternetChecksum(data)
+	// Append (Little Endian): Low Byte, then High Byte
+	return append(data, byte(cks), byte(cks>>8))
+}
+
 // =====================================================
 // FUNÇÃO APARTE: faz o Three-Way Handshake
 // =====================================================
@@ -15,33 +28,54 @@ func doHandshake(conn *net.UDPConn) error {
 
 	// 1) Envia PPR
 	fmt.Println("-> Enviando PPR...")
-	_, err := conn.Write([]byte("PPR"))
+	pprPacket := withChecksum([]byte("PPR"))
+
+
+	_, err := conn.Write([]byte(pprPacket))
 	if err != nil {
 		return fmt.Errorf("erro ao enviar PPR: %v", err)
 	}
+	
+	go timeout(conn, "HANDSHAKE_DONE", pprPacket)
+	StateMutex.Lock()
+	RoverState = "WAITING_ACK"
+	StateMutex.Unlock()
+
 
 	// 2) Espera ACK-PPR
-	n, _, err := conn.ReadFromUDP(buf)
-	if err != nil {
-		return fmt.Errorf("erro ao receber ACK-PPR: %v", err)
+	for {
+		n, _, err := conn.ReadFromUDP(buf)
+		if err != nil {
+			return fmt.Errorf("erro ao receber UDP: %v", err)
+		}
+
+		// VERIFICAÇÃO DE INTEGRIDADE
+		if !shared.CheckPacketIntegrity(buf[:n]) {
+			fmt.Println("[Erro] Checksum inválido no Handshake. Pacote descartado.")
+			continue // Ignora e espera o próximo
+		}
+
+		// Remove os 2 bytes do checksum para ler a mensagem
+		cleanData := buf[:n-2]
+		resp := string(cleanData)
+
+		if resp == "ACK" {
+			StateMutex.Lock()
+			RoverState = "HANDSHAKE_DONE" 
+			StateMutex.Unlock()
+			fmt.Println("<- Recebido ACK (Válido). Handshake completo.")
+			break // Sai do loop
+		} else {
+			// Recebeu algo válido, mas não era ACK (ex: lixo de outra conexão)
+			fmt.Printf("Recebido pacote inesperado: %s\n", resp)
+		}
 	}
 
-	resp := string(buf[:n])
-	fmt.Println("<- Recebido:", resp)
-
-	if resp != "ACK" {
-		return fmt.Errorf("handshake inválido: servidor respondeu %q", resp)
-	}
-
-	// 3) Envia ACK final
 	fmt.Println("-> Enviando ACK final...")
-	_, err = conn.Write([]byte("ACK"))
-	if err != nil {
-		return fmt.Errorf("erro ao enviar ACK final: %v", err)
-	}
+	ackPacket := withChecksum([]byte("ACK"))
+	_, err1 := conn.Write(ackPacket)
+	return err1
 
-	fmt.Println("Á espera de receber missão!")
-	return nil
 }
 
 func endedConnection(data []byte) bool {
@@ -96,6 +130,11 @@ func RunUDPRover(r *Rover, server string) error {
 
 	queue := make(chan shared.PacketMissao, 10)
 
+	var lastProcessedID int32 = 0
+
+	var reassemblyBuffer []byte 
+
+
 	for {
 
 		// recebe resposta
@@ -103,63 +142,103 @@ func RunUDPRover(r *Rover, server string) error {
 		if err != nil {
 			return fmt.Errorf("erro a ler UDP: %w", err)
 		}
-		fmt.Printf("BYTES RECEBIDOS (%d): %v\n", n, buf[:n])
-		// 1. Criar uma variável vazia para receber os dados
-		var missao shared.PacketMissao
 
-		/*if(acabou.endedConnection(buf[:n])){
-			break
-		}*/
+		if !shared.CheckPacketIntegrity(buf[:n]) {
+        	fmt.Println("[Erro] Segmento corrompido. Descartando.")
+        	continue
+    	}
 
-		// 2. Chamar o Unpack sobre essa variável
-		// Passamos apenas os bytes válidos (buf[:n])
-		err = missao.Unpack(buf[:n])
+		payloadWithHeader := buf[:n-2]
+
+		if len(payloadWithHeader) < shared.HeaderSize {
+        	if string(payloadWithHeader) == "ACK" {
+        	    continue
+        	}
+        	
+			fmt.Println("[Erro] Cabeçalho inválido: pacote muito curto")
+        	
+			continue
+   		}
+
+		seqNum, totalSegs, chunkData, err := shared.ParseSegmentHeader(payloadWithHeader)
 
 		if err != nil {
-			fmt.Println("Erro ao desempacotar:", err)
+			fmt.Println("[Erro] Cabeçalho inválido:", err)
 			continue
 		}
 
-		// 3. Sucesso! Pode imprimir a struct
-		// %+v imprime o nome dos campos e os valores
-		fmt.Printf("Missão Recebida: %+v\n", missao)
+		fmt.Printf("Recebido segmento %d de %d (%d bytes)\n", seqNum, totalSegs, len(chunkData))
 
-		_, err = conn.Write([]byte("ACK"))
-
-		if err != nil {
-			fmt.Println("[Erro] Falha ao enviar ACK:", err)
-		} else {
-			fmt.Println("[Sucesso] ACK enviado para a Nave-Mãe.")
+		if seqNum == 1 {
+			reassemblyBuffer = make([]byte, 0)
 		}
 
-		lmissoes.Lock()
-		if len(queue) == cap(queue) {
-			avisoQueueCheia(conn)
-			lmissoes.Unlock()
-			queue <- missao // bloqueia se cheio; NÃO PERDE MISSÃO
-		} else {
-			queue <- missao
-			lmissoes.Unlock()
-			cond.Signal()
-		}
+		reassemblyBuffer = append(reassemblyBuffer, chunkData...)
 
-		fmt.Println("MISSÃO RECEBIDA")
+		ackPacket := withChecksum([]byte("ACK"))
+		conn.Write(ackPacket)
 
-		if primeiroLoop {
-			go func() {
-				for !acabou{
-					lmissoes.Lock()
-					if len(queue) == 0 {
-						cond.Wait()
+		if seqNum == totalSegs {
+
+			fmt.Printf("BYTES RECEBIDOS (%d): %v\n", n, payloadWithHeader)
+			// 1. Criar uma variável vazia para receber os dados
+			var missao shared.PacketMissao
+
+			/*if(acabou.endedConnection(buf[:n])){
+				break
+			}*/
+
+			// 2. Chamar o Unpack sobre essa variável
+			// Passamos apenas os bytes válidos (buf[:n])
+			err = missao.Unpack(reassemblyBuffer)
+
+			if err != nil {
+				fmt.Println("Erro ao desempacotar:", err)
+				continue
+			}
+
+			// 3. Sucesso! Pode imprimir a struct
+			// %+v imprime o nome dos campos e os valores
+			fmt.Printf("Missão Recebida: %+v\n", missao)
+
+			if missao.IDMissao == lastProcessedID {
+                fmt.Printf("[Ignorado] Missão #%d já foi processada anteriormente.\n", missao.IDMissao)
+                
+                reassemblyBuffer = nil 
+                continue
+            }
+			
+			lastProcessedID =missao.IDMissao
+
+			lmissoes.Lock()
+			if len(queue) == cap(queue) {
+				avisoQueueCheia(conn)
+				lmissoes.Unlock()
+				queue <- missao // bloqueia se cheio; NÃO PERDE MISSÃO
+			} else {
+				queue <- missao
+				lmissoes.Unlock()
+				cond.Signal()
+			}
+
+			fmt.Println("MISSÃO RECEBIDA")
+
+			if primeiroLoop {
+				go func() {
+					for !acabou{
+						lmissoes.Lock()
+						if len(queue) == 0 {
+							cond.Wait()
+						}
+						missao := <-queue
+						if len(queue) < cap(queue){
+							avisoQueueDisponivel(conn)
+						}
+						r.SetMission(missao)
 					}
-					missao := <-queue
-					if len(queue) < cap(queue){
-						avisoQueueDisponivel(conn)
-					}
-					r.SetMission(missao)
-				}
-				}()
-				primeiroLoop = false
+					}()
+					primeiroLoop = false
+			}
 		}
-	}
+	}	
 }

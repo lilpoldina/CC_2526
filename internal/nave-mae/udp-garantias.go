@@ -47,15 +47,15 @@ func timeout(sess *Session, conn *net.UDPConn, state string) {
 	}
 
 	switch state {
-	case "CLOSING", "PPR_RECEIVED":
-		// Limpeza de conexões mortas
-        delete(UDPSessions, sess.Addr.String()) 
-        fmt.Printf("[!] Sessão removida por inatividade.\n> ")
-
-	case "M_SENT":
-		// Missão falhou. Não desconectamos, apenas revertemos estado.
-		sess.State = "ESTABLISHED"
-		sess.LastMsg = nil
-		fmt.Printf("[!] Envio de missão cancelado (sem ACK).\n> ")
+		case "CLOSING", "PPR_RECEIVED":
+			// Limpeza de conexões mortas
+    	    delete(UDPSessions, sess.Addr.String()) 
+    	    fmt.Printf("[!] Sessão removida por inatividade.\n> ")
+		
+		case "M_SENT":
+			// Missão falhou. Não desconectamos, apenas revertemos estado.
+			sess.State = "ESTABLISHED"
+			sess.LastMsg = nil
+			fmt.Printf("[!] Envio de missão cancelado (sem ACK).\n> ")
 	}
 }
