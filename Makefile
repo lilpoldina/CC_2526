@@ -1,6 +1,6 @@
 # Nomes dos executáveis finais
-SERVER_BINARY_NAME=navemae
-ROVER_BINARY_NAME=rover
+SERVER_BINARY_NAME=exenavemae
+ROVER_BINARY_NAME=exerover
 
 # Caminhos para os pacotes principais (onde está o main.go de cada um)
 SERVER_PKG=./cmd/nave-mae
