@@ -92,6 +92,7 @@ func RunUDPRover(r *Rover, server string) error {
 	acabou := false
 	primeiroLoop := true
 	var lmissoes sync.Mutex
+	cond := sync.NewCond(&lmissoes)
 
 	queue := make(chan shared.PacketMissao, 10)
 
@@ -139,6 +140,7 @@ func RunUDPRover(r *Rover, server string) error {
 		} else {
 			queue <- missao
 			lmissoes.Unlock()
+			cond.Signal()
 		}
 
 		fmt.Println("MISSÃO RECEBIDA")
@@ -146,12 +148,14 @@ func RunUDPRover(r *Rover, server string) error {
 		if primeiroLoop {
 			go func() {
 				for !acabou{
-					//lmissoes.Lock()
+					lmissoes.Lock()
+					if len(queue) == 0 {
+						cond.Wait()
+					}
 					missao := <-queue
 					if len(queue) < cap(queue){
 						avisoQueueDisponivel(conn)
 					}
-					//lmissoes.Unlock()
 					r.SetMission(missao)
 				}
 				}()
