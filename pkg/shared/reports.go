@@ -1,4 +1,4 @@
-package rover
+package shared
 
 import (
 	"time"
@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"bytes"
 	"encoding/binary"
-
-	"ProjetoCC-G0/pkg/shared"
 )
 
 type Report struct {
@@ -84,22 +82,9 @@ func CalculaIntervalos(duracao int32, tipoAtualizacao int32, x int32) (int32, fl
 	return intervaloSegundos, float32(intervaloSegundos) / float32(duracao)
 }
 
-func SendReports(r *Rover, m *shared.PacketMissao, server string) error {
-	serverAddr, err := net.ResolveUDPAddr("udp", server)
-	if err != nil {
-		return fmt.Errorf("erro no endereço (%s) : %w", server, err)
-	}
+func SendReports( m *PacketMissao, conn net.Conn) error {
 
-	conn, err := net.DialUDP("udp", nil, serverAddr)
-	if err != nil {
-		return fmt.Errorf("erro ao criar ligação UDP: %w", err)
-	}
 	defer conn.Close()
-
-	// Executa o handshake
-	if err := doHandshake(conn); err != nil {
-		return fmt.Errorf("handshake falhou: %w", err)
-	}
 
 	var tempo int32 = 0
 	var intervaloProgresso float32
@@ -114,19 +99,10 @@ func SendReports(r *Rover, m *shared.PacketMissao, server string) error {
 		report := NewReport(m.IDMissao, m.RoverID, intervaloProgresso, m.InformacaoAdicional)
 		// enviar o report
 
+
 	}
-	/*{
-		TipoPacket          int32
-		IDMissao            int32
-		RoverID             int32
-		TipoArea            int32
-		AreaMissao          Area
-		TipoTarefa          int32
-		Duracao             int32
-		TipoAtualizacao     int32
-		NumeroAtualizacao   int32
-		InformacaoAdicional string
-	}*/
+
+
 
 	return nil
 }

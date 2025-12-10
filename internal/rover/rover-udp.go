@@ -12,13 +12,18 @@ var (
 	StateMutex sync.Mutex  
 )
 
-
-// Helper local para adicionar checksum antes de enviar
-func withChecksum(data []byte) []byte {
+func makeTextPacket(msg string) ([]byte, error) {
+	pkt := shared.NewPacketDadosTexto(msg, nil)
+	data, err := pkt.Pack()
+	if err != nil {
+		return nil, err
+	}
 	cks := shared.InternetChecksum(data)
-	// Append (Little Endian): Low Byte, then High Byte
-	return append(data, byte(cks), byte(cks>>8))
+	return append(data, byte(cks), byte(cks>>8)), nil
 }
+
+
+
 
 // =====================================================
 // FUNÇÃO APARTE: faz o Three-Way Handshake
@@ -28,15 +33,14 @@ func doHandshake(conn *net.UDPConn) error {
 
 	// 1) Envia PPR
 	fmt.Println("-> Enviando PPR...")
-	pprPacket := withChecksum([]byte("PPR"))
+	pprData, err := makeTextPacket("PPR")
+	if err != nil { return err }
 
-
-	_, err := conn.Write([]byte(pprPacket))
-	if err != nil {
+	if _, err := conn.Write(pprData); err != nil {
 		return fmt.Errorf("erro ao enviar PPR: %v", err)
 	}
 	
-	go timeout(conn, "HANDSHAKE_DONE", pprPacket)
+	go timeout(conn, "HANDSHAKE_DONE", pprData)
 	StateMutex.Lock()
 	RoverState = "WAITING_ACK"
 	StateMutex.Unlock()
@@ -57,24 +61,23 @@ func doHandshake(conn *net.UDPConn) error {
 
 		// Remove os 2 bytes do checksum para ler a mensagem
 		cleanData := buf[:n-2]
-		resp := string(cleanData)
 
-		if resp == "ACK" {
-			StateMutex.Lock()
-			RoverState = "HANDSHAKE_DONE" 
-			StateMutex.Unlock()
-			fmt.Println("<- Recebido ACK (Válido). Handshake completo.")
-			break // Sai do loop
-		} else {
-			// Recebeu algo válido, mas não era ACK (ex: lixo de outra conexão)
-			fmt.Printf("Recebido pacote inesperado: %s\n", resp)
+		var pkt shared.PacketDadosTexto
+
+		if err := pkt.Unpack(cleanData); err == nil {
+			if pkt.Mensagem == "ACK" {
+				StateMutex.Lock()
+				RoverState = "HANDSHAKE_DONE" 
+				StateMutex.Unlock()
+				fmt.Println("<- Recebido ACK (Handshake OK).")
+				break
+			}
 		}
 	}
 
-	fmt.Println("-> Enviando ACK final...")
-	ackPacket := withChecksum([]byte("ACK"))
-	_, err1 := conn.Write(ackPacket)
-	return err1
+	ackData, _ := makeTextPacket("ACK")
+	conn.Write(ackData)
+	return nil
 
 }
 
@@ -148,15 +151,20 @@ func RunUDPRover(r *Rover, server string) error {
         	continue
     	}
 
+		var pacote shared.PacketDadosTexto
+
+
 		payloadWithHeader := buf[:n-2]
 
-		if len(payloadWithHeader) < shared.HeaderSize {
-        	if string(payloadWithHeader) == "ACK" {
+		pacote.Unpack(payloadWithHeader)
+
+
+		if len(pacote.Mensagem) > 0{
+        	if pacote.Mensagem == "ACK" {
         	    continue
         	}
         	
-			fmt.Println("[Erro] Cabeçalho inválido: pacote muito curto")
-        	
+		fmt.Printf("Comando recebido: %s\n", pacote.Mensagem)        	
 			continue
    		}
 
@@ -175,13 +183,22 @@ func RunUDPRover(r *Rover, server string) error {
 
 		reassemblyBuffer = append(reassemblyBuffer, chunkData...)
 
-		ackPacket := withChecksum([]byte("ACK"))
+		ackPacket, _ := makeTextPacket("ACK")
 		conn.Write(ackPacket)
 
 		if seqNum == totalSegs {
 
 			fmt.Printf("BYTES RECEBIDOS (%d): %v\n", n, payloadWithHeader)
 			// 1. Criar uma variável vazia para receber os dados
+			var data shared.PacketDadosTexto
+			err := data.Unpack(reassemblyBuffer) // Descasca a 1ª camada
+
+			if err != nil {
+				fmt.Println("[Erro] Falha ao abrir o container da missão:", err)
+				reassemblyBuffer = nil
+				continue
+			}
+
 			var missao shared.PacketMissao
 
 			/*if(acabou.endedConnection(buf[:n])){
@@ -189,8 +206,8 @@ func RunUDPRover(r *Rover, server string) error {
 			}*/
 
 			// 2. Chamar o Unpack sobre essa variável
-			// Passamos apenas os bytes válidos (buf[:n])
-			err = missao.Unpack(reassemblyBuffer)
+			// Passamos apenas osD.Unpack( bytes válidos (buf[:n])
+			err = missao.Unpack(data.Dados)
 
 			if err != nil {
 				fmt.Println("Erro ao desempacotar:", err)
@@ -234,7 +251,7 @@ func RunUDPRover(r *Rover, server string) error {
 						if len(queue) < cap(queue){
 							avisoQueueDisponivel(conn)
 						}
-						r.SetMission(missao)
+						r.SetMission(missao,conn)
 					}
 					}()
 					primeiroLoop = false

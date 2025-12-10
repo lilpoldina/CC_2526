@@ -31,6 +31,15 @@ var (
 	UDPMutex    sync.Mutex
 )
 
+func makeTextPacket(msg string) ([]byte, error) {
+	pkt := shared.NewPacketDadosTexto(msg, nil)
+	data, err := pkt.Pack()
+	if err != nil { return nil, err }
+	
+	cks := shared.InternetChecksum(data)
+	return append(data, byte(cks), byte(cks>>8)), nil
+}
+
 // --- Helper para adicionar Checksum ---
 func withChecksum(data []byte) []byte {
 	cks := shared.InternetChecksum(data)
@@ -69,7 +78,7 @@ func (s *Session) initSegmentation(chunks [][]byte) {
 
 // StartUDPServer corre em background processando pacotes da rede
 func StartUDPServer(conn *net.UDPConn) {
-	buf := make([]byte, 4096)
+	buf := make([]byte, 40960)
 	for {
 		n, addr, err := conn.ReadFromUDP(buf)
 		if err != nil {
@@ -143,18 +152,25 @@ func sessionloop(conn *net.UDPConn, s *Session) {
 }
 
 func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte){
-	message := string(msg)
-	message = strings.TrimSpace(message)
-	
+	var pkt shared.PacketDadosTexto
+	if err := pkt.Unpack(msg); err != nil {
+		fmt.Printf("[Erro] Formato inválido recebido de %s. Ignorando.\n", s.Addr)
+		return
+	}
+
+	// Atualiza heartbeat
 	RoverLestseen[s.Addr.String()] = time.Now()
+
+	// 2. ANALISAR MENSAGEM (pkt.Mensagem contém a string limpa: "ACK", "PPR", etc)
+	msgType := pkt.Mensagem
 	
 	switch s.safeGetState() {
 		case "NEW":
-			if message == "PPR" {
+			if msgType == "PPR" {
 				s.safeSetState("ESTABLISHED")
 			
 			// Envia ACK e inicia timer de retransmissão
-			resp := withChecksum([]byte("ACK"))
+			resp, _ := makeTextPacket("ACK")
 			conn.WriteToUDP(resp, s.Addr)
 			
 			// Guarda a msg para retransmissão se necessário
@@ -173,7 +189,7 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte){
 			}()
 			}
 		case "M_SENT":
-			if message == "ACK" {
+			if msgType == "ACK" {
 				s.Mutex.Lock() 
 				s.ChunkIdx++ // Avança para o próximo pedaço
 			
@@ -202,34 +218,52 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte){
 					s.Mutex.Unlock()
 			}
 				
-			} else if message == "REP" {
+			} else if msgType == "REP" {
 				AddReport(s.Addr.String(), "Missão Cumprida (REP)")
 				conn.WriteToUDP([]byte("ACK"), s.Addr)
+
+				ackData, _ := makeTextPacket("ACK")
+				conn.WriteToUDP(ackData, s.Addr)
+			
+				s.safeSetState("ESTABLISHED")
 			}
 		case "ESTABLISHED", "buffer_full":
-			switch message {
+			switch msgType {
 			case "REP":
 				fmt.Printf("\n[Rover %s] Report recebido.\n> ", s.Addr)
 				AddReport(s.Addr.String(), "Missão Cumprida (REP)")
-				conn.WriteToUDP([]byte("ACK"), s.Addr)
+				
+				ackData, _ := makeTextPacket("ACK")
+				conn.WriteToUDP(ackData, s.Addr)
+
 			case "FIN":
 				fmt.Printf("\n[Rover %s] Desconectou-se.\n> ", s.Addr)
 				
 				s.safeSetState("CLOSING")
 				
-				conn.WriteToUDP([]byte("ACK"), s.Addr)
-				// Chama a função que está no udp-garantias.go
+				resp, _ := makeTextPacket("ACK")
+				conn.WriteToUDP(resp, s.Addr)
+			
+				s.safeSetLastMsg(resp)				// Chama a função que está no udp-garantias.go
 				go timeout(s, conn, "CLOSING")
 			case "FULL":
-				s.safeSetState("buffer_full")	
-				conn.WriteToUDP([]byte("ACK"), s.Addr)
+				if s.safeGetState() != "buffer_full" {
+					fmt.Printf("\n[Aviso] Buffer do Rover %s cheio.\n> ", s.Addr)
+					s.safeSetState("buffer_full")
+				}
+				ackData, _ := makeTextPacket("ACK")
+				conn.WriteToUDP(ackData, s.Addr)
+			
 			case "Empty":
-
+				if s.safeGetState() == "buffer_full" {
+				fmt.Printf("\n[Info] Buffer do Rover %s libertado.\n> ", s.Addr)
 				s.safeSetState("ESTABLISHED")
-				conn.WriteToUDP([]byte("ACK"), s.Addr)
 			}
+			ackData, _ := makeTextPacket("ACK")
+			conn.WriteToUDP(ackData, s.Addr)
+		}
 		case "CLOSING":
-			if message == "ACK" {
+			if msgType == "ACK" {
 				UDPMutex.Lock()
 				delete(UDPSessions, s.Addr.String())
 				UDPMutex.Unlock()
@@ -425,16 +459,26 @@ func HandleUDPMenu(conn *net.UDPConn) {
 func sendMissionPacket(conn *net.UDPConn, target *Session, missao *shared.PacketMissao) {
 	fmt.Printf("Enviando missão '%d' para %s...\n", missao.IDMissao, target.Addr)
 	
-	data, err := missao.Pack()
+	missionData, err := missao.Pack()
 	if err != nil {
-		fmt.Println("Erro ao empacotar:", err)
+		fmt.Println("Erro Pack Missão:", err)
 		return
 	}
 
-	//segmentar a missao
-	rawChunks, err := shared.SegmentData(data, 1024)
+	// 2. EMBRULHAR NO CONTAINER (A tal Matrioska)
+	// Colocamos os bytes da missão DENTRO da estrutura unificada
+	// A "missionInfo" vai no campo Mensagem do cabeçalho
+	data := shared.NewPacketDadosTexto("MIN", missionData)
+	dataBytes, err := data.Pack()
 	if err != nil {
-		fmt.Printf("Erro na segmentação: %v\n", err)
+		fmt.Println("Erro Pack Container:", err)
+		return
+	}
+
+	// 3. SEGMENTAR O CONTAINER (não a missão crua)
+	rawChunks, err := shared.SegmentData(dataBytes, 1500)
+	if err != nil {
+		fmt.Printf("Erro Segmentação: %v\n", err)
 		return
 	}
 
