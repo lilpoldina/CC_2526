@@ -360,6 +360,7 @@ func readFloatInput(scanner *bufio.Scanner, prompt string) (float64, error) {
 }
 
 func HandleUDPMenu(conn *net.UDPConn) {
+	var missionIDCounter int32 = 1
 	scanner := bufio.NewScanner(os.Stdin)
 	for {
 		fmt.Println("\n=== NAVE MÃE COMMAND ===")
@@ -477,18 +478,34 @@ func HandleUDPMenu(conn *net.UDPConn) {
 							continue
 						}
 
+						// --- Configuração de Reports ---
+						fmt.Println("\nConfiguração de Reports:")
+						fmt.Println("  1. A cada X segundos")
+						fmt.Println("  2. A cada X minutos")
+						fmt.Println("  3. X reports distribuídos")
+						fmt.Println("  4. Apenas no final")
+						reportType, err := readIntInput(scanner, "Tipo de atualização (1-4): ")
+						if err != nil { reportType = 1 }
+
+						var reportNum int = 1
+						if reportType >= 1 && reportType <= 3 {
+							val, err := readIntInput(scanner, "Valor de X: ")
+							if err == nil { reportNum = val }
+						}
+
 						// Cria o pacote da missão com os dados inseridos
 						missao := shared.NewPacketMissao(
-							1, 101, 7,
+							missionIDCounter,
 							int32(areaType), // IDs e TTL padrão
 							areaMissao,
 							int32(missionType),
 							int32(duracao),
-							0, // Tipo de atualização padrão
-							1, // Timeout padrão
+							int32(reportType-1),
+							int32(reportNum),
 							missionDescriptions[missionType],
 						)
 
+						missionIDCounter++
 						sendMissionPacket(conn, target, missao)
 					}
 				}

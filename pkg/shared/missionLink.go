@@ -24,9 +24,7 @@ func PrintPackedPacket(p PacketI) {
 
 // representa um pacote de dados de missao
 type PacketMissao struct {
-	TipoPacket          int32
 	IDMissao            int32
-	RoverID             int32
 	TipoArea            int32
 	AreaMissao          Area
 	TipoTarefa          int32
@@ -37,13 +35,11 @@ type PacketMissao struct {
 }
 
 // cria um novo pacote de missao com os dados fornecidos
-func NewPacketMissao(TipoPacote int32, IdMissao int32, IdRover int32, TipodeArea int32,
+func NewPacketMissao(IdMissao int32, TipodeArea int32,
 	AreadaMissao Area, TipodeTarefa int32, DuracaoMissao int32, TipodeAtualizacao int32,
 	TempodeAtualizacao int32, InformacaoExtra string) *PacketMissao {
 	pacote := &PacketMissao{
-		TipoPacket:          TipoPacote,
 		IDMissao:            IdMissao,
-		RoverID:             IdRover,
 		TipoArea:            TipodeArea,
 		AreaMissao:          AreadaMissao,
 		TipoTarefa:          TipodeTarefa,
@@ -58,13 +54,7 @@ func NewPacketMissao(TipoPacote int32, IdMissao int32, IdRover int32, TipodeArea
 // empacota o packetmissao para uma slice de bytes
 func (p PacketMissao) Pack() ([]byte, error) {
 	buf := new(bytes.Buffer)
-	if err := binary.Write(buf, binary.LittleEndian, p.TipoPacket); err != nil {
-		return nil, err
-	}
 	if err := binary.Write(buf, binary.LittleEndian, p.IDMissao); err != nil {
-		return nil, err
-	}
-	if err := binary.Write(buf, binary.LittleEndian, p.RoverID); err != nil {
 		return nil, err
 	}
 	if err := binary.Write(buf, binary.LittleEndian, p.TipoArea); err != nil {
@@ -104,13 +94,7 @@ func (p PacketMissao) Pack() ([]byte, error) {
 // desempacota uma slice de bytes para o packetmissao
 func (p *PacketMissao) Unpack(data []byte) error {
 	buf := bytes.NewReader(data)
-	if err := binary.Read(buf, binary.LittleEndian, &p.TipoPacket); err != nil {
-		return err
-	}
 	if err := binary.Read(buf, binary.LittleEndian, &p.IDMissao); err != nil {
-		return err
-	}
-	if err := binary.Read(buf, binary.LittleEndian, &p.RoverID); err != nil {
 		return err
 	}
 	if err := binary.Read(buf, binary.LittleEndian, &p.TipoArea); err != nil {
@@ -172,6 +156,7 @@ func (p *PacketMissao) Unpack(data []byte) error {
 type Area interface {
 	Pack() ([]byte, error)
 	Unpack(data []byte) error
+	IsInside(x, y float32) bool
 }
 
 // representa uma area rectangular definida por dois pontos
@@ -226,6 +211,26 @@ func (a *AreaRectangular) Unpack(data []byte) error {
 		return err
 	}
 	return nil
+}
+
+// verifica se um ponto esta dentro da area rectangular
+func (a *AreaRectangular) IsInside(x, y float32) bool {
+	minX, maxX := a.P1X, a.P2X
+	if minX > maxX {
+		minX, maxX = maxX, minX
+	}
+	minY, maxY := a.P1Y, a.P2Y
+	if minY > maxY {
+		minY, maxY = maxY, minY
+	}
+	return x >= minX && x <= maxX && y >= minY && y <= maxY
+}
+
+// verifica se um ponto esta dentro da area circular
+func (a *AreaCircular) IsInside(x, y float32) bool {
+	dx := x - a.CenterX
+	dy := y - a.CenterY
+	return (dx*dx + dy*dy) <= (a.Radius * a.Radius)
 }
 
 // desempacota uma slice de bytes para a areacircular

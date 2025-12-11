@@ -286,7 +286,10 @@ func RunUDPRover(r *Rover, server string) error {
 						}
 						r.SetMission(missao)
 						
-						shared.SendReports(&missao, conn, ackReportChan)
+						shared.SendReports(&missao, conn, ackReportChan, func() (float32, float32) {
+							x, y, _, _ := r.GetTelemetryData()
+							return x, y
+						})
 					}
 					}()
 					primeiroLoop = false

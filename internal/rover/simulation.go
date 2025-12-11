@@ -11,6 +11,7 @@ import (
 type MissionRuntime struct {
 	missao shared.PacketMissao
 	start  time.Time
+	AccumulatedWork time.Duration
 }
 
 // Rover contém todo o estado de uma instância de um rover.
@@ -62,18 +63,8 @@ func centroDaArea(a shared.Area) (float64, float64) {
 	default:
 		return 0, 0
 	}
-}
 
-/*func dentroDaArea(a shared.Area, x, y float32, tipoArea int) bool {
-	switch tipoArea {
-	case 0: // rectangular
-		return (x >= a.P1X && x <= a.P2X) && (y >= a.P1Y && y <= a.P2Y)
-	case 1: // circular
-		return (a.CenterX - x)**2 + (a.CenterY - y)**2 <= (a.Raio) **2
-	default:
-		return false
-	}
-}*/
+// dentroDaArea foi movida para o missionlink sob a forma de uma funçao na interface area
 
 
 func (r *Rover) StepMission() {
@@ -102,15 +93,6 @@ func (r *Rover) StepMission() {
 	}
 
 	m := r.currentMission.missao
-
-	// se a duracao ja passou, damos como concluida
-	if m.Duracao > 0 {
-		if time.Since(r.currentMission.start) > time.Duration(m.Duracao)*time.Second {
-			r.State = "idle"
-			r.currentMission = nil
-			return
-		}
-	}
 
 	// se bateria critica, aborta missao
 	if r.Battery <= 5 {
@@ -148,6 +130,16 @@ func (r *Rover) StepMission() {
 
 	//ja estamos "dentro" da area -> comportamento parado mas a trabalhar
 	r.State = "em_missao"
+
+	// Incrementa o tempo de trabalho efetivo (assumindo step de ~1s)
+	r.currentMission.AccumulatedWork += 1 * time.Second
+
+	// Verifica se a missão terminou com base no trabalho realizado
+	if m.Duracao > 0 && r.currentMission.AccumulatedWork >= time.Duration(m.Duracao)*time.Second {
+		r.State = "idle"
+		r.currentMission = nil
+		return
+	}
 
 	// consumo de bateria parado, mas a executar a tarefa
 	switch m.TipoTarefa {

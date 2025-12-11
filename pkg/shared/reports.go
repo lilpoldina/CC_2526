@@ -11,15 +11,13 @@ import (
 
 type Report struct {
 	IDMissao	int32
-	RoverID		int32
 	Progresso	float32
 	Mensagem	string
 }
 
-func NewReport(missao int32, roverID int32, progresso float32, mensagem string) Report {
+func NewReport(missao int32, progresso float32, mensagem string) Report {
 	return Report{
 		IDMissao:   missao,
-		RoverID:    roverID,
 		Progresso:  progresso,
 		Mensagem:   mensagem,
 	}
@@ -28,9 +26,6 @@ func NewReport(missao int32, roverID int32, progresso float32, mensagem string) 
 func (r Report) Pack() ([]byte, error) {
 	buf := new(bytes.Buffer)
 	if err := binary.Write(buf, binary.LittleEndian, r.IDMissao); err != nil {
-		return nil, err
-	}
-	if err := binary.Write(buf, binary.LittleEndian, r.RoverID); err != nil {
 		return nil, err
 	}
 	if err := binary.Write(buf, binary.LittleEndian, r.Progresso); err != nil {
@@ -50,9 +45,6 @@ func (r *Report) Unpack(data []byte) error {
 	if err := binary.Read(buf, binary.LittleEndian, &r.IDMissao); err != nil {
 		return err
 	}
-	if err := binary.Read(buf, binary.LittleEndian, &r.RoverID); err != nil {
-		return err
-	}
 	if err := binary.Read(buf, binary.LittleEndian, &r.Progresso); err != nil {
 		return err
 	}
@@ -68,7 +60,7 @@ func (r *Report) Unpack(data []byte) error {
 	return nil
 }
 
-func CalculaIntervalos(duracao int32, tipoAtualizacao int32, x int32) (int32, float32) {
+func CalculaIntervalos(duracao int32, tipoAtualizacao int32, x int32) int32 {
 	var intervaloSegundos int32
 	
 	if x <= 0 { x = 1 }
@@ -83,7 +75,8 @@ func CalculaIntervalos(duracao int32, tipoAtualizacao int32, x int32) (int32, fl
 	default: // Apenas atualização final
 		intervaloSegundos = duracao
 	}
-	return intervaloSegundos, float32(intervaloSegundos) / float32(duracao)
+	if intervaloSegundos < 1 { intervaloSegundos = 1 }
+	return intervaloSegundos
 }
 
 func withChecksum(data []byte) []byte {
@@ -92,14 +85,12 @@ func withChecksum(data []byte) []byte {
 }
 
 
-func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16) error {
+func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos func() (float32, float32)) error {
 
 	var tempo int32 = 0
-	var intervaloProgresso float32
-	var intervaloTempo int32
 	var progressoAtual float32 = 0.0
 
-	intervaloTempo, intervaloProgresso = CalculaIntervalos(m.Duracao, m.TipoAtualizacao, m.NumeroAtualizacao)
+	intervaloTempo := CalculaIntervalos(m.Duracao, m.TipoAtualizacao, m.NumeroAtualizacao)
 
 	
 
@@ -107,7 +98,7 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16) error {
 		
 		fmt.Printf("[Report] Preparando progresso %.2f (Tempo: %d/%d)\n", progressoAtual, tempo, m.Duracao)
 
-		report := NewReport(m.IDMissao, m.RoverID, progressoAtual, m.InformacaoAdicional)
+		report := NewReport(m.IDMissao, progressoAtual, m.InformacaoAdicional)
 		reportData, _ := report.Pack()
 
 		// 1. Cria pacote "REP"
@@ -172,16 +163,18 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16) error {
 			break 
 		}
 
-		// Dorme APÓS enviar (Send-then-Wait)
-		tempoADormir := intervaloTempo
-		if tempo+tempoADormir > m.Duracao {
-			tempoADormir = m.Duracao - tempo
+		// Loop de espera: avança segundo a segundo, mas só conta se estiver na área
+		var timeWaited int32 = 0
+		for timeWaited < intervaloTempo && tempo < m.Duracao {
+			time.Sleep(1 * time.Second)
+			x, y := getPos()
+			if m.AreaMissao.IsInside(x, y) {
+				tempo++
+				timeWaited++
+			}
 		}
-
-		time.Sleep(time.Duration(tempoADormir) * time.Second)
 		
-		tempo += tempoADormir
-		progressoAtual += intervaloProgresso
+		progressoAtual = float32(tempo) / float32(m.Duracao)
 		if progressoAtual > 1.0 { progressoAtual = 1.0 }
 	}
 
