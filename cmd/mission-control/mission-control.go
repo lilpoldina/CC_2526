@@ -39,7 +39,7 @@ type DashboardData struct {
 // -------------------------------------------------
 
 func main() {
-	serverIP := flag.String("server", "10.0.5.10", "IP da Nave-Mãe")
+	serverIP := flag.String("server", "localhost", "IP da Nave-Mãe")
 	flag.Parse()
 
 	url := fmt.Sprintf("http://%s:8080/events", *serverIP)

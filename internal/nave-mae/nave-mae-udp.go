@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"encoding/binary"
 	"ProjetoCC-G0/pkg/shared"
 )
 
@@ -22,6 +23,10 @@ type Session struct {
 
 	TransmissionChunks [][]byte // Todos os pedaços da missão
 	ChunkIdx           int      // Qual pedaço estamos a enviar agora
+	SegmentosWaitingAck map[uint16][]byte
+
+	ReassemblyBuf []byte
+	LastSeqRecv   uint16
 
 	Mutex   sync.Mutex
 }
@@ -63,17 +68,6 @@ func (s *Session) safeSetLastMsg(msg []byte) {
 	s.Mutex.Lock()
 	defer s.Mutex.Unlock()
 	s.LastMsg = msg
-}
-
-func (s *Session) initSegmentation(chunks [][]byte) {
-	s.Mutex.Lock()
-	defer s.Mutex.Unlock()
-	
-	s.TransmissionChunks = chunks
-	s.ChunkIdx = 0
-	if len(chunks) > 0 {
-		s.LastMsg = chunks[0]
-	}
 }
 
 // StartUDPServer corre em background processando pacotes da rede
@@ -151,19 +145,73 @@ func sessionloop(conn *net.UDPConn, s *Session) {
 	}
 }
 
-func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte){
-	var pkt shared.PacketDadosTexto
-	if err := pkt.Unpack(msg); err != nil {
-		fmt.Printf("[Erro] Formato inválido recebido de %s. Ignorando.\n", s.Addr)
-		return
-	}
+func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte) {
+    var pkt shared.PacketDadosTexto
+    var packetReady bool = false
 
-	// Atualiza heartbeat
+    seqNum, totalSegs, payload, err := shared.ParseSegmentHeader(msg)
+
+  
+    isValidSegment := (err == nil) && (totalSegs > 0) && (seqNum > 0) && (seqNum <= totalSegs)
+
+    if isValidSegment {
+
+        s.Mutex.Lock()
+        if seqNum == 1 {
+            s.ReassemblyBuf = make([]byte, 0)
+        }
+        
+        if len(s.ReassemblyBuf) > 0 || seqNum == 1 {
+            s.ReassemblyBuf = append(s.ReassemblyBuf, payload...)
+        }
+        s.Mutex.Unlock()
+
+        seqBytes := make([]byte, 2)
+        binary.LittleEndian.PutUint16(seqBytes, seqNum)
+        pAck := shared.NewPacketDadosTexto("ACK", seqBytes)
+        pAckData, _ := pAck.Pack()
+        conn.WriteToUDP(withChecksum(pAckData), s.Addr)
+
+        // Verifica se completou
+        if seqNum == totalSegs {
+            // Tenta desempacotar o conteúdo remontado
+            if err := pkt.Unpack(s.ReassemblyBuf); err != nil {
+                fmt.Printf("[Erro] Falha ao desempacotar container remontado de %s\n", s.Addr)
+                // Limpa buffer em caso de erro para não bloquear futuras mensagens
+                s.Mutex.Lock()
+                s.ReassemblyBuf = nil
+                s.Mutex.Unlock()
+                return
+            }
+            packetReady = true
+            
+            // Limpa buffer após sucesso
+            s.Mutex.Lock()
+            s.ReassemblyBuf = nil
+            s.Mutex.Unlock()
+        } else {
+            return // Espera pelos próximos segmentos
+        }
+
+    } else {
+        
+        if err := pkt.Unpack(msg); err != nil {
+            fmt.Printf("[Erro] Formato inválido recebido de %s. Ignorando.\n", s.Addr)
+            return
+        }
+        packetReady = true
+    }
+
+    if !packetReady {
+        return
+    }
+
+
+	GlobalMutex.Lock()
 	RoverLestseen[s.Addr.String()] = time.Now()
+	GlobalMutex.Unlock()
 
-	// 2. ANALISAR MENSAGEM (pkt.Mensagem contém a string limpa: "ACK", "PPR", etc)
 	msgType := pkt.Mensagem
-	
 	switch s.safeGetState() {
 		case "NEW":
 			if msgType == "PPR" {
@@ -188,63 +236,49 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte){
 				}
 			}()
 			}
-		case "M_SENT":
-			if msgType == "ACK" {
-				s.Mutex.Lock() 
-				s.ChunkIdx++ // Avança para o próximo pedaço
+		case "M_SENDING":
+			if msgType == "ACK" {	
 			
-				if s.ChunkIdx < len(s.TransmissionChunks) {
-					// AINDA HÁ DADOS: Envia o próximo pedaço
-					nextChunk := s.TransmissionChunks[s.ChunkIdx]
+				fmt.Printf("-> Recebido ACK para segmento %d\n", binary.LittleEndian.Uint16(pkt.Dados))
+				if len(pkt.Dados) < 2 {
+                	return 
+        		}
+				ackSeq := binary.LittleEndian.Uint16(pkt.Dados)
 
-					// Atualiza LastMsg para o timeout saber o que retransmitir
-					s.LastMsg = nextChunk
+				s.Mutex.Lock()
+			
+				if _, exists := s.SegmentosWaitingAck[ackSeq]; exists {
+                delete(s.SegmentosWaitingAck, ackSeq)
+                fmt.Printf("[Progresso] Segmento %d confirmado. Restam: %d\n", ackSeq, len(s.SegmentosWaitingAck))
+                }
+                
+                remaining := len(s.SegmentosWaitingAck)
+                s.Mutex.Unlock()
+    
+                if remaining == 0 {
+                    fmt.Printf("\n[Sucesso] Rover %s confirmou TODOS os segmentos.\n> ", s.Addr)
+                    s.safeSetState("ESTABLISHED")
+                }
 
-					fmt.Printf("[Progresso] Enviando segmento %d/%d para %s...\n", s.ChunkIdx+1, len(s.TransmissionChunks), s.Addr)
-					conn.WriteToUDP(nextChunk, s.Addr)
-					s.Mutex.Unlock()
-
-					// Inicia o timer para este novo pedaço
-					go timeout(s, conn, "M_SENDING")
-
-				} else {
-					// ACABOU: Todos os segmentos foram confirmados
-					fmt.Printf("\n[Sucesso] Rover %s recebeu a missão completa.\n> ", s.Addr)
-
-					// Limpa memória da missão
-					s.LastMsg = nil
-					s.TransmissionChunks = nil
-					s.safeSetState("ESTABLISHED")
-					s.Mutex.Unlock()
-			}
-				
 			} else if msgType == "REP" {
 				var r shared.Report
-				if err := r.Unpack(pkt.Dados); err == nil {
-					msg := fmt.Sprintf("Progresso: %.0f%% | %s", r.Progresso*100, r.Mensagem)
-					AddReport(s.Addr.String(), msg)
-				} else {
-					AddReport(s.Addr.String(), "Report (Erro de Leitura)")
-				}
-
-				ackData, _ := makeTextPacket("ACK")
-				conn.WriteToUDP(ackData, s.Addr)
-			
-				s.safeSetState("ESTABLISHED")
+    			if err := r.Unpack(pkt.Dados); err == nil {
+        	fmt.Printf("[Relatório %s] Progresso: %.0f%%\n", s.Addr, r.Progresso*100)
+        
+        	// Chamada correta para o novo globals.go:
+        	AddReport(s.Addr.String(), r) 
+   			 }
 			}
 		case "ESTABLISHED", "buffer_full":
 			switch msgType {
 			case "REP":
 				var r shared.Report
-				if err := r.Unpack(pkt.Dados); err == nil {
-					msg := fmt.Sprintf("Progresso: %.0f%% | %s", r.Progresso*100, r.Mensagem)
-					AddReport(s.Addr.String(), msg)
-				} else {
-					AddReport(s.Addr.String(), "Report (Erro de Leitura)")
-				}
-				
-				ackData, _ := makeTextPacket("ACK")
-				conn.WriteToUDP(ackData, s.Addr)
+    			if err := r.Unpack(pkt.Dados); err == nil {
+       				fmt.Printf("[Relatório %s] Progresso: %.0f%%\n", s.Addr, r.Progresso*100)
+        
+        			// Chamada correta para o novo globals.go:
+        			AddReport(s.Addr.String(), r) 
+    			}
 
 			case "FIN":
 				fmt.Printf("\n[Rover %s] Desconectou-se.\n> ", s.Addr)
@@ -450,8 +484,8 @@ func HandleUDPMenu(conn *net.UDPConn) {
 							areaMissao,
 							int32(missionType),
 							int32(duracao),
-							1, // Tipo de atualização padrão
-							5, // Timeout padrão
+							0, // Tipo de atualização padrão
+							1, // Timeout padrão
 							missionDescriptions[missionType],
 						)
 
@@ -482,10 +516,7 @@ func sendMissionPacket(conn *net.UDPConn, target *Session, missao *shared.Packet
 		return
 	}
 
-	// 2. EMBRULHAR NO CONTAINER (A tal Matrioska)
-	// Colocamos os bytes da missão DENTRO da estrutura unificada
-	// A "missionInfo" vai no campo Mensagem do cabeçalho
-	data := shared.NewPacketDadosTexto("MIN", missionData)
+	data := shared.NewPacketDadosTexto("MIS", missionData)
 	dataBytes, err := data.Pack()
 	if err != nil {
 		fmt.Println("Erro Pack Container:", err)
@@ -500,22 +531,28 @@ func sendMissionPacket(conn *net.UDPConn, target *Session, missao *shared.Packet
 	}
 
 	//add checksum
-	var finalChunks [][]byte
-	for _, chunk := range rawChunks {
-		// withChecksum é a função local da nave-mae que adiciona os 2 bytes finais
-		packet := withChecksum(chunk)
-		finalChunks = append(finalChunks, packet)
-	}
+	target.Mutex.Lock()
+    target.SegmentosWaitingAck = make(map[uint16][]byte)
+    
+    // Adiciona o Checksum e guarda no mapa
+    for i, chunk := range rawChunks {
+        packet := withChecksum(chunk)
+        seqNum := uint16(i + 1) // Seq começa em 1
+        
+        target.SegmentosWaitingAck[seqNum] = packet
+    }
+	target.State = "M_SENDING"
+    target.Mutex.Unlock()
 
-	target.initSegmentation(finalChunks)
 
-	target.safeSetState("M_SENT")
+    // Envia tudo de uma vez para a rede
+    target.Mutex.Lock()
+    for _, pkt := range target.SegmentosWaitingAck {
+        conn.WriteToUDP(pkt, target.Addr)
+        // Pequena pausa para não engasgar o buffer UDP do SO se forem muitos pacotes
+        time.Sleep(2 * time.Millisecond) 
+    }
+    target.Mutex.Unlock()
 
-	target.safeSetLastMsg(finalChunks[0])
-	fmt.Printf("Enviando segmento 1 de %d...\n", len(finalChunks))
-	conn.WriteToUDP(finalChunks[0], target.Addr)
-
-	go timeout(target, conn, "M_SENT")
-
-	fmt.Println(" Pacote binário enviado! (Aguardando ACK...)")
+    go timeout(target, conn, "M_SENDING")
 }

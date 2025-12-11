@@ -5,6 +5,7 @@ import (
 	"net"
 	"sync"
 	"ProjetoCC-G0/pkg/shared"
+	"encoding/binary"
 )
 
 var (
@@ -20,6 +21,11 @@ func makeTextPacket(msg string) ([]byte, error) {
 	}
 	cks := shared.InternetChecksum(data)
 	return append(data, byte(cks), byte(cks>>8)), nil
+}
+
+func withChecksum(data []byte) []byte {
+	cks := shared.InternetChecksum(data)
+	return append(data, byte(cks), byte(cks>>8))
 }
 
 
@@ -116,6 +122,9 @@ func RunUDPRover(r *Rover, server string) error {
 		return fmt.Errorf("handshake falhou: %w", err)
 	}
 
+	//canal para os acks dos reportes
+	ackReportChan := make(chan uint16, 100)
+
 	// Loop normal do cliente após handshake
 	buf := make([]byte, 40960)
 	acabou := false
@@ -151,22 +160,33 @@ func RunUDPRover(r *Rover, server string) error {
 		pacote.Unpack(payloadWithHeader)
 
 
-		if len(pacote.Mensagem) > 0{
-        	if pacote.Mensagem == "ACK" {
-        	    continue
-        	}
+		if err := pacote.Unpack(payloadWithHeader); err == nil {
+			
+			if pacote.Mensagem == "ACK" {
+				// Recebemos um ACK! Se tiver dados, é o numero de sequencia
+				if len(pacote.Dados) >= 2 {
+					seq := binary.LittleEndian.Uint16(pacote.Dados)
+					// Enviar para o canal de reports sem bloquear
+					select {
+					case ackReportChan <- seq:
+					default:
+					}
+				}
+				continue
+			}
+
 			if pacote.Mensagem == "END" {
 				lmissoes.Lock()
 				acabou = true
-				cond.Signal() // Acorda o trabalhador para ele sair
+				cond.Signal()
 				lmissoes.Unlock()
-				break // Sai do loop principal de receção
+				break 
 			}
-        	
-		fmt.Printf("Comando recebido: %s\n", pacote.Mensagem)        	
+			// Outros comandos simples...
+			fmt.Printf("Comando recebido: %s\n", pacote.Mensagem)        	
 			continue
-   		}
-
+		}
+		
 		seqNum, totalSegs, chunkData, err := shared.ParseSegmentHeader(payloadWithHeader)
 
 		if err != nil {
@@ -182,8 +202,16 @@ func RunUDPRover(r *Rover, server string) error {
 
 		reassemblyBuffer = append(reassemblyBuffer, chunkData...)
 
-		ackPacket, _ := makeTextPacket("ACK")
-		conn.Write(ackPacket)
+		seqBytes := make([]byte, 2)
+		binary.LittleEndian.PutUint16(seqBytes, seqNum)
+		ackPkt := shared.NewPacketDadosTexto("ACK", seqBytes)
+
+		rawAck, _ := ackPkt.Pack()
+		finalAck := withChecksum(rawAck)
+
+		// 4. Enviar
+		conn.Write(finalAck)
+		fmt.Printf("-> Enviado ACK para segmento %d\n", seqNum)
 
 		if seqNum == totalSegs {
 
@@ -233,6 +261,8 @@ func RunUDPRover(r *Rover, server string) error {
 				cond.Signal()
 			}
 
+
+
 			fmt.Println("MISSÃO RECEBIDA")
 
 			if primeiroLoop {
@@ -256,7 +286,7 @@ func RunUDPRover(r *Rover, server string) error {
 						}
 						r.SetMission(missao)
 						
-						shared.SendReports(&missao, conn)
+						shared.SendReports(&missao, conn, ackReportChan)
 					}
 					}()
 					primeiroLoop = false

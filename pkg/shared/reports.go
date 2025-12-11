@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 )
 
+
 type Report struct {
 	IDMissao	int32
 	RoverID		int32
@@ -69,6 +70,9 @@ func (r *Report) Unpack(data []byte) error {
 
 func CalculaIntervalos(duracao int32, tipoAtualizacao int32, x int32) (int32, float32) {
 	var intervaloSegundos int32
+	
+	if x <= 0 { x = 1 }
+	
 	switch tipoAtualizacao {
 	case 0: // Atualização a cada x segundos
 		intervaloSegundos = x
@@ -82,44 +86,104 @@ func CalculaIntervalos(duracao int32, tipoAtualizacao int32, x int32) (int32, fl
 	return intervaloSegundos, float32(intervaloSegundos) / float32(duracao)
 }
 
-func SendReports( m *PacketMissao, conn net.Conn) error {
+func withChecksum(data []byte) []byte {
+	cks := InternetChecksum(data)
+	return append(data, byte(cks), byte(cks>>8))
+}
+
+
+func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16) error {
 
 	var tempo int32 = 0
 	var intervaloProgresso float32
 	var intervaloTempo int32
 	var progressoAtual float32 = 0.0
 
-	intervaloTempo, intervaloProgresso = CalculaIntervalos(m.Duracao*60, m.TipoAtualizacao, m.NumeroAtualizacao)
-	
-	// Loop enquanto não atingir a duração total
-	for tempo < m.Duracao*60 {
-		if tempo+intervaloTempo > m.Duracao*60 {
-			intervaloTempo = m.Duracao*60 - tempo
-		}
-		tempo += intervaloTempo
-		progressoAtual += intervaloProgresso
-		if progressoAtual > 1.0 { progressoAtual = 1.0 }
+	intervaloTempo, intervaloProgresso = CalculaIntervalos(m.Duracao, m.TipoAtualizacao, m.NumeroAtualizacao)
 
-		time.Sleep(time.Duration(intervaloTempo) * time.Second)
+	
+
+	for tempo <= m.Duracao { 
 		
+		fmt.Printf("[Report] Preparando progresso %.2f (Tempo: %d/%d)\n", progressoAtual, tempo, m.Duracao)
+
 		report := NewReport(m.IDMissao, m.RoverID, progressoAtual, m.InformacaoAdicional)
-		
-		// enviar o report
 		reportData, _ := report.Pack()
 
-		// Encapsula os dados num pacote com a tag "REP"
+		// 1. Cria pacote "REP"
 		pkt := NewPacketDadosTexto("REP", reportData)
 		data, _ := pkt.Pack()
+
+		// 2. Segmentar 
+		chunks, err := SegmentData(data, 1024)
+		if err != nil {
+			fmt.Println("Erro ao segmentar report:", err)
+			continue
+		}
+
+		// 3. Preparar envio
+		pendingSegments := make(map[uint16][]byte)
+		for i, chunk := range chunks {
+			seq := uint16(i + 1)
+			pendingSegments[seq] = withChecksum(chunk)
+		}
+
+		// 4. Loop de Envio Fiável (Retransmissão)
+		attempts := 0
+		maxAttempts := 5
+		sentSuccess := false
+
+		for len(pendingSegments) > 0 && attempts < maxAttempts {
+			// Envia burst
+			for _, chunkData := range pendingSegments {
+				conn.Write(chunkData)
+				time.Sleep(2 * time.Millisecond)
+			}
+
+			// Espera ACKs
+			timeout := time.After(1 * time.Second) // 1s timeout
+			
+			WaitAcks:
+			for {
+				select {
+				case ackSeq := <-ackChan:
+					delete(pendingSegments, ackSeq)
+					if len(pendingSegments) == 0 {
+						sentSuccess = true
+						break WaitAcks
+					}
+				case <-timeout:
+					break WaitAcks
+				}
+			}
+			attempts++
+			if !sentSuccess {
+				fmt.Println("[Report] Timeout. Retransmitindo...")
+			}
+		}
+
+		if sentSuccess {
+			fmt.Printf("[Report] Enviado com sucesso!\n")
+		} else {
+			fmt.Printf("[Report] Falha crítica: Nave-Mãe não respondeu.\n")
+		}
+
+		if tempo >= m.Duracao {
+			break 
+		}
+
+		// Dorme APÓS enviar (Send-then-Wait)
+		tempoADormir := intervaloTempo
+		if tempo+tempoADormir > m.Duracao {
+			tempoADormir = m.Duracao - tempo
+		}
+
+		time.Sleep(time.Duration(tempoADormir) * time.Second)
 		
-		// Adiciona Checksum (necessário para a Nave-Mãe aceitar o pacote)
-		cks := InternetChecksum(data)
-		packetWithCks := append(data, byte(cks), byte(cks>>8))
-		
-		conn.Write(packetWithCks)
-		fmt.Printf("[Report] Enviado progresso %.2f da Missão %d\n", progressoAtual, m.IDMissao)
+		tempo += tempoADormir
+		progressoAtual += intervaloProgresso
+		if progressoAtual > 1.0 { progressoAtual = 1.0 }
 	}
-
-
 
 	return nil
 }
