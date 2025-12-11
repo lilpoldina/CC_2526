@@ -84,22 +84,39 @@ func CalculaIntervalos(duracao int32, tipoAtualizacao int32, x int32) (int32, fl
 
 func SendReports( m *PacketMissao, conn net.Conn) error {
 
-	defer conn.Close()
-
 	var tempo int32 = 0
 	var intervaloProgresso float32
 	var intervaloTempo int32
+	var progressoAtual float32 = 0.0
+
 	intervaloTempo, intervaloProgresso = CalculaIntervalos(m.Duracao*60, m.TipoAtualizacao, m.NumeroAtualizacao)
-	for tempo <= m.Duracao*60 {
+	
+	// Loop enquanto não atingir a duração total
+	for tempo < m.Duracao*60 {
 		if tempo+intervaloTempo > m.Duracao*60 {
 			intervaloTempo = m.Duracao*60 - tempo
 		}
 		tempo += intervaloTempo
+		progressoAtual += intervaloProgresso
+		if progressoAtual > 1.0 { progressoAtual = 1.0 }
+
 		time.Sleep(time.Duration(intervaloTempo) * time.Second)
-		report := NewReport(m.IDMissao, m.RoverID, intervaloProgresso, m.InformacaoAdicional)
+		
+		report := NewReport(m.IDMissao, m.RoverID, progressoAtual, m.InformacaoAdicional)
+		
 		// enviar o report
+		reportData, _ := report.Pack()
 
-
+		// Encapsula os dados num pacote com a tag "REP"
+		pkt := NewPacketDadosTexto("REP", reportData)
+		data, _ := pkt.Pack()
+		
+		// Adiciona Checksum (necessário para a Nave-Mãe aceitar o pacote)
+		cks := InternetChecksum(data)
+		packetWithCks := append(data, byte(cks), byte(cks>>8))
+		
+		conn.Write(packetWithCks)
+		fmt.Printf("[Report] Enviado progresso %.2f da Missão %d\n", progressoAtual, m.IDMissao)
 	}
 
 

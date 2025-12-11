@@ -219,8 +219,13 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte){
 			}
 				
 			} else if msgType == "REP" {
-				AddReport(s.Addr.String(), "Missão Cumprida (REP)")
-				conn.WriteToUDP([]byte("ACK"), s.Addr)
+				var r shared.Report
+				if err := r.Unpack(pkt.Dados); err == nil {
+					msg := fmt.Sprintf("Progresso: %.0f%% | %s", r.Progresso*100, r.Mensagem)
+					AddReport(s.Addr.String(), msg)
+				} else {
+					AddReport(s.Addr.String(), "Report (Erro de Leitura)")
+				}
 
 				ackData, _ := makeTextPacket("ACK")
 				conn.WriteToUDP(ackData, s.Addr)
@@ -230,8 +235,13 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte){
 		case "ESTABLISHED", "buffer_full":
 			switch msgType {
 			case "REP":
-				fmt.Printf("\n[Rover %s] Report recebido.\n> ", s.Addr)
-				AddReport(s.Addr.String(), "Missão Cumprida (REP)")
+				var r shared.Report
+				if err := r.Unpack(pkt.Dados); err == nil {
+					msg := fmt.Sprintf("Progresso: %.0f%% | %s", r.Progresso*100, r.Mensagem)
+					AddReport(s.Addr.String(), msg)
+				} else {
+					AddReport(s.Addr.String(), "Report (Erro de Leitura)")
+				}
 				
 				ackData, _ := makeTextPacket("ACK")
 				conn.WriteToUDP(ackData, s.Addr)
@@ -449,7 +459,14 @@ func HandleUDPMenu(conn *net.UDPConn) {
 					}
 				}
 			} else if cmd == "3" {
-				// TODO: Enviar comando FIN para todos os rovers antes de sair
+				fmt.Println("A encerrar... Enviando END para todos os rovers.")
+				UDPMutex.Lock()
+				endPkt, _ := makeTextPacket("END")
+				for _, s := range UDPSessions {
+					conn.WriteToUDP(endPkt, s.Addr)
+				}
+				UDPMutex.Unlock()
+				time.Sleep(500 * time.Millisecond) // Pausa para garantir o envio
 				os.Exit(0)
 			}
 		}

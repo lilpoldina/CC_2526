@@ -1,7 +1,6 @@
 package rover
 
 import (
-	"net"
 	"math"
 	"sync"
 	"time"
@@ -34,7 +33,7 @@ func NewRover() *Rover {
 	}
 }
 
-func (r *Rover) SetMission(p shared.PacketMissao,conn *net.UDPConn) {
+func (r *Rover) SetMission(p shared.PacketMissao) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -42,8 +41,6 @@ func (r *Rover) SetMission(p shared.PacketMissao,conn *net.UDPConn) {
 		missao: p,
 		start:  time.Now(),
 	}
-
-	shared.SendReports(p, conn)
 }
 
 // funcao para o TCP ler dados de forma segura

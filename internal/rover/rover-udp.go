@@ -81,14 +81,6 @@ func doHandshake(conn *net.UDPConn) error {
 
 }
 
-func endedConnection(data []byte) bool {
-	if string(data) == "END" {
-		fmt.Println("Conexão terminada pela Nave-Mãe.")
-		return true
-	}
-	return false
-}
-
 func avisoQueueCheia(conn *net.UDPConn) {
 	_, err := conn.Write([]byte("FULL"))
 	if err != nil {
@@ -163,6 +155,13 @@ func RunUDPRover(r *Rover, server string) error {
         	if pacote.Mensagem == "ACK" {
         	    continue
         	}
+			if pacote.Mensagem == "END" {
+				lmissoes.Lock()
+				acabou = true
+				cond.Signal() // Acorda o trabalhador para ele sair
+				lmissoes.Unlock()
+				break // Sai do loop principal de receção
+			}
         	
 		fmt.Printf("Comando recebido: %s\n", pacote.Mensagem)        	
 			continue
@@ -201,10 +200,6 @@ func RunUDPRover(r *Rover, server string) error {
 
 			var missao shared.PacketMissao
 
-			/*if(acabou.endedConnection(buf[:n])){
-				break
-			}*/
-
 			// 2. Chamar o Unpack sobre essa variável
 			// Passamos apenas osD.Unpack( bytes válidos (buf[:n])
 			err = missao.Unpack(data.Dados)
@@ -242,20 +237,31 @@ func RunUDPRover(r *Rover, server string) error {
 
 			if primeiroLoop {
 				go func() {
-					for !acabou{
+					for {
 						lmissoes.Lock()
-						if len(queue) == 0 {
+						for len(queue) == 0 {
+							if acabou {
+								lmissoes.Unlock()
+								return // Sai da goroutine se acabou e não há missões
+							}
 							cond.Wait()
 						}
 						missao := <-queue
-						if len(queue) < cap(queue){
+						
+						temEspaco := len(queue) < cap(queue)
+						lmissoes.Unlock() // Importante: Libertar o lock antes de processar
+
+						if temEspaco {
 							avisoQueueDisponivel(conn)
 						}
-						r.SetMission(missao,conn)
+						r.SetMission(missao)
+						
+						shared.SendReports(&missao, conn)
 					}
 					}()
 					primeiroLoop = false
 			}
 		}
 	}	
+	return nil
 }
