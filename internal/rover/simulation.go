@@ -9,8 +9,8 @@ import (
 )
 
 type MissionRuntime struct {
-	missao shared.PacketMissao
-	start  time.Time
+	missao          shared.PacketMissao
+	start           time.Time
 	AccumulatedWork time.Duration
 }
 
@@ -66,7 +66,6 @@ func centroDaArea(a shared.Area) (float64, float64) {
 }
 
 // dentroDaArea foi movida para o missionlink sob a forma de uma funçao na interface area
-
 
 func (r *Rover) StepMission() {
 	r.mu.Lock()
@@ -127,6 +126,16 @@ func (r *Rover) StepMission() {
 
 		r.State = "em_missao"
 		return
+	} else {
+		r.PosX = float32(targetX)
+		r.PosY = float32(targetX)
+
+		r.Battery -= 0.08
+		if r.Battery < 0 {
+			r.Battery = 0
+		}
+
+		r.State = "em_missao"
 	}
 
 	//ja estamos "dentro" da area -> comportamento parado mas a trabalhar
