@@ -649,7 +649,8 @@ func HandleUDPMenu(conn *net.UDPConn) {
 							endPkt, _ := makeTextPacket("END")
 							conn.WriteToUDP(endPkt, target.Addr)
 							fmt.Printf("Comando END enviado para %s.\n", target.Addr)
-						} else {
+							target.safeSetState("CLOSING")
+							} else {
 							fmt.Println("Escolha inválida.")
 						}
 					}
