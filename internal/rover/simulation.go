@@ -63,6 +63,7 @@ func centroDaArea(a shared.Area) (float64, float64) {
 	default:
 		return 0, 0
 	}
+}
 
 // dentroDaArea foi movida para o missionlink sob a forma de uma funçao na interface area
 
