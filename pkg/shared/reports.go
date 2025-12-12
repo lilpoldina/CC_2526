@@ -151,18 +151,18 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 
 		// 4. Loop de Envio Fiável (Retransmissão)
 		attempts := 0
-		maxAttempts := 5
+		maxAttempts := 20
 		sentSuccess := false
 
 		for len(pendingSegments) > 0 && attempts < maxAttempts {
 			// Envia burst
 			for _, chunkData := range pendingSegments {
 				conn.Write(chunkData)
-				time.Sleep(2 * time.Millisecond)
+				time.Sleep(1 * time.Millisecond)
 			}
 
 			// Espera ACKs
-			timeout := time.After(1 * time.Second) // 1s timeout
+			timeout := time.After(1 *(time.Duration(len(pendingSegments))*time.Millisecond + (2 * time.Second))) // 1s timeout
 			
 			WaitAcks:
 			for {

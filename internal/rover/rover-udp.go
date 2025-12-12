@@ -134,7 +134,7 @@ func RunUDPRover(r *Rover, server string) error {
 	}
 
 	//canal para os acks dos reportes
-	ackReportChan := make(chan uint16, 100)
+	ackReportChan := make(chan uint16, 10000)
 
 	// Loop normal do cliente após handshake
 	buf := make([]byte, 40960)
