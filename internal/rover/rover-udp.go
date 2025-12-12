@@ -286,10 +286,20 @@ func RunUDPRover(r *Rover, server string) error {
 						}
 						r.SetMission(missao)
 						
-						shared.SendReports(&missao, conn, ackReportChan, func() (float32, float32) {
-							x, y, _, _ := r.GetTelemetryData()
-							return x, y
-						})
+						shared.SendReports(
+							&missao, 
+							conn, 
+							ackReportChan, 
+							// Callback 1: Posição (já existia)
+							func() (float32, float32) {
+								x, y, _, _ := r.GetTelemetryData()
+								return x, y
+							},
+							// Callback 2: Dados da Missão (NOVO)
+							func() ([]byte, string) {
+								return r.GenerateMissionData()
+							},
+						)
 					}
 					}()
 					primeiroLoop = false

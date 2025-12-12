@@ -1,6 +1,7 @@
 package navemae
 
 import (
+	"bytes"
 	"bufio"
 	"fmt"
 	"net"
@@ -274,10 +275,22 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte) {
 			case "REP":
 				var r shared.Report
     			if err := r.Unpack(pkt.Dados); err == nil {
-       				fmt.Printf("[Relatório %s] Progresso: %.0f%%\n", s.Addr, r.Progresso*100)
-        
-        			// Chamada correta para o novo globals.go:
-        			AddReport(s.Addr.String(), r) 
+					caminhoFicheiro := saveFile(r.IDMissao, r.Data)
+
+					extraInfo := formatReportData(r.IDMissao, r.Data)
+
+       				if caminhoFicheiro != "" {
+                        extraInfo += fmt.Sprintf(" [Salvo: %s]", caminhoFicheiro)
+                    }
+
+                    if extraInfo != "" {
+                        r.Mensagem = fmt.Sprintf("%s %s", r.Mensagem, extraInfo)
+                    }
+
+                    fmt.Printf("[Relatório %s] %s (%.0f%%)\n> ", s.Addr, r.Mensagem, r.Progresso*100)
+                    
+                    // 3. Guarda o log de texto na memória (para o WebSocket enviar)
+                    AddReport(s.Addr.String(), r)
     			}
 
 			case "FIN":
@@ -314,6 +327,95 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte) {
 				return
 			}
 	}
+}
+
+// FUNÇÃO Reports FOTOS
+
+func formatReportData(missionID int32, data []byte) string {
+	if len(data) == 0 {
+		return ""
+	}
+
+	buf := bytes.NewReader(data)
+
+	// Lógica de deteção baseada no tamanho e estrutura dos dados
+
+	// 1. Tenta ler como AMOSTRA (Estrutura: [LenString(int32)][String...][Peso(float32)])
+	// O tamanho mínimo seria 4 bytes (len) + 1 byte (char) + 4 bytes (peso) = 9 bytes
+	if len(data) >= 9 {
+		// Vamos tentar ler para ver se faz sentido
+		var strLen int32
+		if err := binary.Read(buf, binary.LittleEndian, &strLen); err == nil {
+			// Verificação de sanidade: o tamanho da string deve ser razoável
+			// e coincidir com o tamanho restante menos o float do peso
+			if int(strLen) > 0 && int(strLen) < len(data)-4 {
+				strBytes := make([]byte, strLen)
+				if _, err := buf.Read(strBytes); err == nil {
+					var peso float32
+					if err := binary.Read(buf, binary.LittleEndian, &peso); err == nil {
+						// Se chegámos aqui sem erro, assumimos que é uma Amostra
+						return fmt.Sprintf("[Amostra: %s (%.2fkg)]", string(strBytes), peso)
+					}
+				}
+			}
+		}
+	}
+	
+	// Reset ao buffer para tentar outra leitura
+	buf.Seek(0, 0)
+
+	// 2. Tenta ler como AMBIENTE (Estrutura: [Temp(float32)][Rad(float32)] = 8 bytes exatos)
+	if len(data) == 8 {
+		var temp, rad float32
+		if err := binary.Read(buf, binary.LittleEndian, &temp); err == nil {
+			if err := binary.Read(buf, binary.LittleEndian, &rad); err == nil {
+				return fmt.Sprintf("[Ambiente: %.1fºC | Rad: %.1f]", temp, rad)
+			}
+		}
+	}
+
+	// Reset ao buffer
+	buf.Seek(0, 0)
+
+	// 3. Tenta ler como IMAGEM (Estrutura: [ID(int32)][Size(int32)][FF D8...])
+	// Mínimo 8 bytes de cabeçalho
+	if len(data) > 8 {
+		var id, size int32
+		binary.Read(buf, binary.LittleEndian, &id)
+		binary.Read(buf, binary.LittleEndian, &size)
+		
+		// Validação simples: se o tamanho declarado for próximo do real
+		if size > 0 {
+			return fmt.Sprintf("[Imagem #%d: %dKB]", id, size)
+		}
+	}
+
+	return "[Dados Binários]"
+}
+
+func saveFile(missionID int32, data []byte) string {
+    if len(data) < 12 {
+        return ""
+    }
+if data[8] != 0xFF || data[9] != 0xD8 {
+        return "" // Não parece ser uma imagem válida
+    }
+
+    buf := bytes.NewReader(data)
+    var idFoto int32
+    binary.Read(buf, binary.LittleEndian, &idFoto)
+
+     _ = os.Mkdir("dados_recebidos", 0755)
+
+    fileName := fmt.Sprintf("dados_recebidos/foto_missao_%d_id_%d.bin", missionID, idFoto)
+    
+    err := os.WriteFile(fileName, data[8:], 0644)
+    if err != nil {
+        fmt.Println("Erro ao gravar ficheiro:", err)
+        return ""
+    }
+
+    return fileName
 }
 
 

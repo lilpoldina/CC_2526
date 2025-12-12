@@ -1,11 +1,13 @@
 package rover
 
 import (
+	"bytes"
 	"math"
 	"sync"
 	"time"
-
+	"math/rand"
 	"ProjetoCC-G0/pkg/shared"
+	"encoding/binary"
 )
 
 type MissionRuntime struct {
@@ -156,5 +158,83 @@ func (r *Rover) StepMission() {
 
 	if r.Battery < 0 {
 		r.Battery = 0
+	}
+}
+
+func (r *Rover) GenerateSampleData() []byte {
+	minerais := []string{"Ferro", "Silicio", "Titanio", "Gelo", "Regolito", "Basalto"}
+	
+	// Escolhe um mineral aleatório
+	tipo := minerais[rand.Intn(len(minerais))]
+	
+	// Gera um peso aleatório entre 0.1kg e 5.0kg
+	peso := 0.1 + rand.Float32() * 4.9
+
+	buf := new(bytes.Buffer)
+	
+	// 1. Escreve o tamanho da string (necessário para o Unpack saber ler)
+	binary.Write(buf, binary.LittleEndian, int32(len(tipo)))
+	
+	// 2. Escreve a string em bytes
+	buf.WriteString(tipo)
+	
+	// 3. Escreve o peso
+	binary.Write(buf, binary.LittleEndian, peso)
+
+	return buf.Bytes()
+}
+
+
+
+func (r *Rover) GenerateImageData() []byte {
+	// ID único (baseado no timestamp nano para variar)
+	idFoto := int32(time.Now().UnixNano() % 10000)
+	
+	// Tamanho simulado da imagem (ex: 100kb a 500kb)
+	tamanho := int32(rand.Intn(4096) + 1024)
+
+	buf := new(bytes.Buffer)
+	binary.Write(buf, binary.LittleEndian, idFoto)
+	binary.Write(buf, binary.LittleEndian, tamanho)
+	
+	// Simula header JPEG (Start of Image) e alguns dados lixo
+	buf.Write([]byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46}) 
+	
+	return buf.Bytes()
+}
+
+// GenerateEnvData cria os dados binários para Missão 3 (Ambiente)
+// Formato: [Temperatura(float32)][Radiacao(float32)]
+func (r *Rover) GenerateEnvData() []byte {
+	// CORREÇÃO: Mudei de float64 para float32
+	var baseTemp float32 = -60.0 
+	
+	variacao := (rand.Float32() * 10.0) - (r.PosY * 0.1) 
+	temperatura := baseTemp + variacao
+
+	// Radiação aleatória
+	radiacao := rand.Float32() * 100.0 
+
+	buf := new(bytes.Buffer)
+	binary.Write(buf, binary.LittleEndian, temperatura)
+	binary.Write(buf, binary.LittleEndian, radiacao)
+	
+	return buf.Bytes()
+}
+
+func (r *Rover) GenerateMissionData() ([]byte, string) {
+	if r.currentMission == nil {
+		return []byte{}, "Sem missão"
+	}
+
+	switch r.currentMission.missao.TipoTarefa {
+	case 1:
+		return r.GenerateSampleData(), "Amostra Coletada"
+	case 2:
+		return r.GenerateImageData(), "Imagem Capturada"
+	case 3:
+		return r.GenerateEnvData(), "Dados Ambientais"
+	default:
+		return []byte{}, "Dados Genéricos"
 	}
 }
