@@ -95,7 +95,7 @@ func CalculaIntervalos(duracao int32, tipoAtualizacao int32, x int32) int32 {
 	case 0: // Atualização a cada x segundos
 		intervaloSegundos = x
 	case 1: // Atualização a cada x minutos
-		intervaloSegundos = x * 60
+		intervaloSegundos = x
 	case 2: // x atualizações uniformemente distribuídas
 		intervaloSegundos = duracao / x
 	default: // Apenas atualização final
@@ -120,7 +120,7 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 
 	
 
-	for tempo <= m.Duracao { 
+	for tempo <= m.Duracao || m.Duracao == 0 { 
 
 		missionData, msgLog := getMissionData()
 

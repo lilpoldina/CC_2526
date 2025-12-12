@@ -580,7 +580,7 @@ func HandleUDPMenu(conn *net.UDPConn) {
 							continue
 						}
 
-						duracao, err := readIntInput(scanner, "Duração da missão (em segundos, 0 para indefinido): ")
+						duracao, err := readIntInput(scanner, "Duração da missão (em minutos na simulação, 0 para indefinido): ")
 						if err != nil {
 							fmt.Println(err)
 							continue

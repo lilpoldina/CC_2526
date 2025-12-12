@@ -318,6 +318,16 @@ func RunUDPRover(r *Rover, server string) error {
 						if wasFull {
 							avisoQueueDisponivel(conn)
 						}
+
+						if(missao.Duracao > 0) {
+							missao.Duracao = missao.Duracao*60 / r.Speedup
+						}
+						if(missao.TipoAtualizacao == 1) {
+							missao.NumeroAtualizacao = missao.NumeroAtualizacao*60 / r.Speedup
+						} else if(missao.TipoAtualizacao == 0) {
+							missao.NumeroAtualizacao = 1
+						}
+
 						r.SetMission(missao)
 						
 						shared.SendReports(
