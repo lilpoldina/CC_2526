@@ -568,7 +568,7 @@ func HandleUDPMenu(conn *net.UDPConn) {
 								fmt.Println("Entrada inválida para coordenadas.")
 								continue
 							}
-							areaMissao = &shared.AreaCircular{CenterX: float32(cx), CenterY: float32(cy), Radius: float32(raio)}
+							areaMissao = &shared.AreaCircular{CenterX: float32(cx), CenterY: float32(cy), Radius: float64(raio)}
 						} else {
 							fmt.Println("Tipo de área inválido.")
 							continue

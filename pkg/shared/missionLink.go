@@ -114,7 +114,7 @@ func (p *PacketMissao) Unpack(data []byte) error {
 			p.AreaMissao = area
 		case 2:
 			area := &AreaCircular{}
-			areaData := make([]byte, 12)
+			areaData := make([]byte, 16)
 			if _, err := buf.Read(areaData); err != nil {
 				return err
 			}
@@ -171,7 +171,7 @@ type AreaRectangular struct {
 type AreaCircular struct {
 	CenterX float32
 	CenterY float32
-	Radius  float32
+	Radius  float64
 }
 
 // empacota a arearectangular para uma slice de bytes
@@ -230,7 +230,7 @@ func (a *AreaRectangular) IsInside(x, y float32) bool {
 func (a *AreaCircular) IsInside(x, y float32) bool {
 	dx := x - a.CenterX
 	dy := y - a.CenterY
-	return (dx*dx + dy*dy) <= (a.Radius * a.Radius)
+	return float64(dx*dx + dy*dy) <= (a.Radius * a.Radius)
 }
 
 // desempacota uma slice de bytes para a areacircular
