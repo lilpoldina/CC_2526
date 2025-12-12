@@ -13,15 +13,19 @@ type Report struct {
 	IDMissao	int32
 	Progresso	float32
 	Mensagem	string
+	Data		[]byte
 }
 
-func NewReport(missao int32, progresso float32, mensagem string) Report {
+func NewReport(missao int32, progresso float32, mensagem string, data []byte) Report {
 	return Report{
 		IDMissao:   missao,
 		Progresso:  progresso,
 		Mensagem:   mensagem,
+		Data:		data,
 	}
 }
+
+
 
 func (r Report) Pack() ([]byte, error) {
 	buf := new(bytes.Buffer)
@@ -36,6 +40,16 @@ func (r Report) Pack() ([]byte, error) {
 	}
 	if _, err := buf.Write([]byte(r.Mensagem)); err != nil {
 		return nil, err
+	}
+
+	if err := binary.Write(buf, binary.LittleEndian, int32(len(r.Data))); err != nil {
+		return nil, err
+	}
+
+	if len(r.Data) > 0 {
+		if _, err := buf.Write(r.Data); err != nil {
+			return nil, err
+		}
 	}
 	return buf.Bytes(), nil
 }
@@ -57,6 +71,18 @@ func (r *Report) Unpack(data []byte) error {
 		return err
 	}
 	r.Mensagem = string(msgBytes)
+	var dataLen int32
+	if err := binary.Read(buf, binary.LittleEndian, &dataLen); err != nil {
+		return err
+	}
+	if dataLen > 0 {
+		r.Data = make([]byte, dataLen)
+		if _, err := buf.Read(r.Data); err != nil {
+			return err
+		}
+	} else {
+		r.Data = []byte{}
+	}
 	return nil
 }
 
@@ -85,7 +111,7 @@ func withChecksum(data []byte) []byte {
 }
 
 
-func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos func() (float32, float32)) error {
+func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos func() (float32, float32),getMissionData func() ([]byte, string)) error {
 
 	var tempo int32 = 0
 	var progressoAtual float32 = 0.0
@@ -95,10 +121,14 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 	
 
 	for tempo <= m.Duracao { 
-		
-		fmt.Printf("[Report] Preparando progresso %.2f (Tempo: %d/%d)\n", progressoAtual, tempo, m.Duracao)
 
-		report := NewReport(m.IDMissao, progressoAtual, m.InformacaoAdicional)
+		missionData, msgLog := getMissionData()
+
+		fullMsg := fmt.Sprintf("%s - %s", m.InformacaoAdicional, msgLog)
+		
+		fmt.Printf("[Report] Preparando progresso %.2f (Tempo: %d/%d) %s\n", progressoAtual, tempo, m.Duracao, missionData)
+
+		report := NewReport(m.IDMissao, progressoAtual, fullMsg	, missionData)
 		reportData, _ := report.Pack()
 
 		// 1. Cria pacote "REP"
