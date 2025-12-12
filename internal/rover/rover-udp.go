@@ -3,6 +3,7 @@ package rover
 import (
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"ProjetoCC-G0/pkg/shared"
 	"encoding/binary"
@@ -240,6 +241,17 @@ func RunUDPRover(r *Rover, server string) error {
 				fmt.Println("[Erro] Falha ao abrir o container da missão:", err)
 				reassemblyBuffer = nil
 				continue
+			}
+
+			// --- VERIFICAÇÃO DE ID (SEGURANÇA) ---
+			// Se a mensagem vier no formato "MIS|<TargetID>", verificamos se é para nós.
+			msgParts := strings.Split(data.Mensagem, "|")
+			if msgParts[0] == "MIS" && len(msgParts) > 1 {
+				if msgParts[1] != r.ID {
+					fmt.Printf("[Segurança] Missão rejeitada: Destinada a '%s', mas sou '%s'.\n", msgParts[1], r.ID)
+					reassemblyBuffer = nil
+					continue
+				}
 			}
 
 			var missao shared.PacketMissao

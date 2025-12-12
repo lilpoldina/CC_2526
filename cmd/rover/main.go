@@ -101,7 +101,7 @@ func main() {
 	fmt.Printf("Rota Selecionada: %s (Melhor Sinal)\n\n", bestIP)
 
 	// CRIA A INSTÂNCIA DO ROVER!
-	theRover := rover.NewRover()
+	theRover := rover.NewRover(*roverID)
 
 	errCh := make(chan error, 2)
 
@@ -116,7 +116,7 @@ func main() {
 	go func() {
 		// Constrói string "IP:9999"
 		tcpAddr := fmt.Sprintf("%s:%s", bestIP, TcpPort)
-		errCh <- rover.RunTCPRover(theRover, *roverID, tcpAddr)
+		errCh <- rover.RunTCPRover(theRover, tcpAddr)
 	}()
 
 	if err := <-errCh; err != nil {

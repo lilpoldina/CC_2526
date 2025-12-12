@@ -21,6 +21,7 @@ type MissionRuntime struct {
 // Rover contém todo o estado de uma instância de um rover.
 type Rover struct {
 	mu             sync.Mutex
+	ID             string
 	currentMission *MissionRuntime
 	PosX           float32
 	PosY           float32
@@ -34,8 +35,9 @@ type Rover struct {
 }
 
 // NewRover cria uma nova instância de Rover com valores padrão.
-func NewRover() *Rover {
+func NewRover(id string) *Rover {
 	r := &Rover{
+		ID:      id,
 		PosX:    0,
 		PosY:    0,
 		Battery: 100,

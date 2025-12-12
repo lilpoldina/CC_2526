@@ -29,8 +29,8 @@
 		return 1 * time.Second
 	}
 
-	func RunTCPRover(r *Rover, roverID, server string) error {
-		if roverID == "" {
+	func RunTCPRover(r *Rover, server string) error {
+		if r.ID == "" {
 			return fmt.Errorf("roverID obrigatorio (usa -id <RoverID>)")
 		}
 
@@ -39,7 +39,7 @@
 			return fmt.Errorf("erro a ligar à Nave-Mae (%s): %w", server, err)
 		}
 		defer conn.Close()
-		log.Printf("Rover %s ligado à Nave-Mae em %s", roverID, server)
+		log.Printf("Rover %s ligado à Nave-Mae em %s", r.ID, server)
 
 		for {
 			// Atualiza a simulação da missão (movimento, bateria, etc)
@@ -50,7 +50,7 @@
 			pX, pY, bat, st := r.GetTelemetryData()
 
 			t := shared.TelemetryPacket{
-				RoverID: roverID,
+				RoverID: r.ID,
 				X:       pX,
 				Y:       pY,
 				State:   st,
