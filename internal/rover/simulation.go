@@ -2,7 +2,9 @@ package rover
 
 import (
 	"bytes"
+	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 	"math/rand"
@@ -24,16 +26,25 @@ type Rover struct {
 	PosY           float32
 	Battery        float32
 	State          string
+	
+	// Fila de missões (substitui o channel local)
+	MissionQueue   []shared.PacketMissao
+	QueueCapacity  int
+	QueueCond      *sync.Cond
 }
 
 // NewRover cria uma nova instância de Rover com valores padrão.
 func NewRover() *Rover {
-	return &Rover{
+	r := &Rover{
 		PosX:    0,
 		PosY:    0,
 		Battery: 100,
 		State:   "idle",
+		MissionQueue:  make([]shared.PacketMissao, 0, 10),
+		QueueCapacity: 10,
 	}
+	r.QueueCond = sync.NewCond(&r.mu)
+	return r
 }
 
 func (r *Rover) SetMission(p shared.PacketMissao) {
@@ -44,6 +55,21 @@ func (r *Rover) SetMission(p shared.PacketMissao) {
 		missao: p,
 		start:  time.Now(),
 	}
+}
+
+// GetQueueAsString devolve uma representação textual da fila atual
+func (r *Rover) GetQueueAsString() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.MissionQueue) == 0 {
+		return " [Fila Vazia]"
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf(" (%d/%d):\n", len(r.MissionQueue), r.QueueCapacity))
+	for i, m := range r.MissionQueue {
+		sb.WriteString(fmt.Sprintf("    [%d] ID:%d | Tipo:%d | Area:%v\n", i+1, m.IDMissao, m.TipoTarefa, m.AreaMissao))
+	}
+	return sb.String()
 }
 
 // funcao para o TCP ler dados de forma segura
@@ -73,23 +99,27 @@ func (r *Rover) StepMission() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	// logica para quando o rover nao tem missão
-	if r.currentMission == nil {
-		// se a bateria esta criticamente baixa, entra em modo de carregamento de emergencia
-		if r.State == "low_battery" {
-			// carrega mais rapido em modo de emergencia
-			r.Battery += 0.2
-			// quando atinge 20%, volta a estar idle e pronto para missoes
-			if r.Battery >= 20 {
+	// Se estiver em modo de bateria fraca, carrega prioritariamente
+	// (isto permite pausar missões indefinidas para recarga sem as abortar)
+	if r.State == "low_battery" {
+		r.Battery += 0.2
+		if r.Battery >= 20 {
+			if r.currentMission != nil {
+				r.State = "em_missao"
+			} else {
 				r.State = "idle"
 			}
-		} else { // se nao está em low_battery, está idle
-			r.State = "idle"
-			// carrega lentamente enquanto está idle
-			r.Battery += 0.10
-			if r.Battery > 100 {
-				r.Battery = 100
-			}
+		}
+		return
+	}
+
+	// logica para quando o rover nao tem missão
+	if r.currentMission == nil {
+		r.State = "idle"
+		// carrega lentamente enquanto está idle
+		r.Battery += 0.10
+		if r.Battery > 100 {
+			r.Battery = 100
 		}
 		return
 	}
@@ -99,7 +129,11 @@ func (r *Rover) StepMission() {
 	// se bateria critica, aborta missao
 	if r.Battery <= 5 {
 		r.State = "low_battery"
-		r.currentMission = nil
+		// Aborta a missão APENAS se for finita e não for MaxInt32
+		// (Se for 0 ou MaxInt32, consideramos indefinida e mantemos a missão para recarga)
+		if m.Duracao > 0 && m.Duracao != math.MaxInt32 {
+			r.currentMission = nil
+		}
 		return
 	}
 

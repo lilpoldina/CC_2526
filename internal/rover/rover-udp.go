@@ -88,7 +88,12 @@ func doHandshake(conn *net.UDPConn) error {
 }
 
 func avisoQueueCheia(conn *net.UDPConn) {
-	_, err := conn.Write([]byte("FULL"))
+	data, err := makeTextPacket("FULL")
+	if err != nil {
+		fmt.Println("[Erro] Falha ao criar pacote FULL:", err)
+		return
+	}
+	_, err = conn.Write(data)
 	if err != nil {
 		fmt.Println("[Erro] Falha ao enviar aviso de fila cheia:", err)
 	} else {
@@ -97,7 +102,12 @@ func avisoQueueCheia(conn *net.UDPConn) {
 }
 
 func avisoQueueDisponivel(conn *net.UDPConn) {
-	_, err := conn.Write([]byte("SPACE"))
+	data, err := makeTextPacket("SPACE")
+	if err != nil {
+		fmt.Println("[Erro] Falha ao criar pacote SPACE:", err)
+		return
+	}
+	_, err = conn.Write(data)
 	if err != nil {
 		fmt.Println("[Erro] Falha ao enviar aviso de fila disponível:", err)
 	} else {
@@ -129,10 +139,6 @@ func RunUDPRover(r *Rover, server string) error {
 	buf := make([]byte, 40960)
 	acabou := false
 	primeiroLoop := true
-	var lmissoes sync.Mutex
-	cond := sync.NewCond(&lmissoes)
-
-	queue := make(chan shared.PacketMissao, 10)
 
 	var lastProcessedID int32 = 0
 
@@ -176,12 +182,22 @@ func RunUDPRover(r *Rover, server string) error {
 			}
 
 			if pacote.Mensagem == "END" {
-				lmissoes.Lock()
+				r.mu.Lock()
 				acabou = true
-				cond.Signal()
-				lmissoes.Unlock()
+				r.QueueCond.Broadcast()
+				r.mu.Unlock()
 				break 
 			}
+
+			if pacote.Mensagem == "REQ_QUEUE" {
+				qStr := r.GetQueueAsString()
+				// Envia a lista de volta como pacote Q_LIST
+				resp := shared.NewPacketDadosTexto("Q_LIST", []byte(qStr))
+				data, _ := resp.Pack()
+				conn.Write(withChecksum(data))
+				continue
+			}
+
 			// Outros comandos simples...
 			fmt.Printf("Comando recebido: %s\n", pacote.Mensagem)        	
 			continue
@@ -250,16 +266,18 @@ func RunUDPRover(r *Rover, server string) error {
 			
 			lastProcessedID =missao.IDMissao
 
-			lmissoes.Lock()
-			if len(queue) == cap(queue) {
+			r.mu.Lock()
+			if len(r.MissionQueue) >= r.QueueCapacity {
 				avisoQueueCheia(conn)
-				lmissoes.Unlock()
-				queue <- missao // bloqueia se cheio; NÃO PERDE MISSÃO
-			} else {
-				queue <- missao
-				lmissoes.Unlock()
-				cond.Signal()
+				// Bloqueia até haver espaço (substitui o bloqueio do channel)
+				for len(r.MissionQueue) >= r.QueueCapacity {
+					r.QueueCond.Wait()
+				}
 			}
+			
+			r.MissionQueue = append(r.MissionQueue, missao)
+			r.QueueCond.Signal() // Acorda o consumidor
+			r.mu.Unlock()
 
 
 
@@ -268,20 +286,24 @@ func RunUDPRover(r *Rover, server string) error {
 			if primeiroLoop {
 				go func() {
 					for {
-						lmissoes.Lock()
-						for len(queue) == 0 {
+						r.mu.Lock()
+						for len(r.MissionQueue) == 0 {
 							if acabou {
-								lmissoes.Unlock()
+								r.mu.Unlock()
 								return // Sai da goroutine se acabou e não há missões
 							}
-							cond.Wait()
+							r.QueueCond.Wait()
 						}
-						missao := <-queue
+						missao := r.MissionQueue[0]
+						r.MissionQueue = r.MissionQueue[1:]
 						
-						temEspaco := len(queue) < cap(queue)
-						lmissoes.Unlock() // Importante: Libertar o lock antes de processar
+						// Apenas enviamos aviso se a fila estava cheia e agora libertou uma vaga.
+						// (len == cap-1 significa que antes de tirar estava em cap)
+						wasFull := len(r.MissionQueue) == r.QueueCapacity-1
+						r.QueueCond.Signal() // Acorda o produtor se estiver bloqueado
+						r.mu.Unlock() // Importante: Libertar o lock antes de processar
 
-						if temEspaco {
+						if wasFull {
 							avisoQueueDisponivel(conn)
 						}
 						r.SetMission(missao)

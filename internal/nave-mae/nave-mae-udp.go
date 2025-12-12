@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"fmt"
 	"net"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -311,13 +312,16 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte) {
 				ackData, _ := makeTextPacket("ACK")
 				conn.WriteToUDP(ackData, s.Addr)
 			
-			case "Empty":
+			case "SPACE":
 				if s.safeGetState() == "buffer_full" {
 				fmt.Printf("\n[Info] Buffer do Rover %s libertado.\n> ", s.Addr)
 				s.safeSetState("ESTABLISHED")
 			}
 			ackData, _ := makeTextPacket("ACK")
 			conn.WriteToUDP(ackData, s.Addr)
+
+			case "Q_LIST":
+				fmt.Printf("\n[Queue %s]%s\n> ", s.Addr, string(pkt.Dados))
 		}
 		case "CLOSING":
 			if msgType == "ACK" {
@@ -468,7 +472,9 @@ func HandleUDPMenu(conn *net.UDPConn) {
 		fmt.Println("\n=== NAVE MÃE COMMAND ===")
 		fmt.Println("1. Listar Rovers (UDP)")
 		fmt.Println("2. Enviar Missão Binária")
-		fmt.Println("3. Sair")
+		fmt.Println("3. Desligar Rover")
+		fmt.Println("4. Listar Queues dos Rovers")
+		fmt.Println("5. Sair")
 		fmt.Print("> ")
 
 		if scanner.Scan() {
@@ -580,6 +586,11 @@ func HandleUDPMenu(conn *net.UDPConn) {
 							continue
 						}
 
+						// Se o utilizador inserir 0, definimos a duração como o máximo inteiro possível
+						if duracao == 0 {
+							duracao = math.MaxInt32
+						}
+
 						// --- Configuração de Reports ---
 						fmt.Println("\nConfiguração de Reports:")
 						fmt.Println("  1. A cada X segundos")
@@ -612,6 +623,70 @@ func HandleUDPMenu(conn *net.UDPConn) {
 					}
 				}
 			} else if cmd == "3" {
+				UDPMutex.Lock()
+				var rovers []*Session
+				fmt.Println("Rovers conectados:")
+				i := 1
+				for _, s := range UDPSessions {
+					fmt.Printf("  %d. %s [%s]\n", i, s.Addr.String(), s.safeGetState())
+					rovers = append(rovers, s)
+					i++
+				}
+				UDPMutex.Unlock()
+
+				if len(rovers) == 0 {
+					fmt.Println("Nenhum rover disponível.")
+					continue
+				}
+
+				fmt.Print("Escolha o rover para desligar (ou 'c' para cancelar): ")
+				if scanner.Scan() {
+					choiceStr := strings.TrimSpace(scanner.Text())
+					if choiceStr != "c" && choiceStr != "" {
+						choice, err := strconv.Atoi(choiceStr)
+						if err == nil && choice >= 1 && choice <= len(rovers) {
+							target := rovers[choice-1]
+							endPkt, _ := makeTextPacket("END")
+							conn.WriteToUDP(endPkt, target.Addr)
+							fmt.Printf("Comando END enviado para %s.\n", target.Addr)
+						} else {
+							fmt.Println("Escolha inválida.")
+						}
+					}
+				}
+			} else if cmd == "4" {
+				UDPMutex.Lock()
+				var rovers []*Session
+				fmt.Println("Rovers conectados:")
+				i := 1
+				for _, s := range UDPSessions {
+					fmt.Printf("  %d. %s\n", i, s.Addr.String())
+					rovers = append(rovers, s)
+					i++
+				}
+				UDPMutex.Unlock()
+
+				if len(rovers) == 0 {
+					fmt.Println("Nenhum rover disponível.")
+					continue
+				}
+
+				fmt.Print("Ver queue de qual rover? (0 para todos): ")
+				if scanner.Scan() {
+					choiceStr := strings.TrimSpace(scanner.Text())
+					reqPkt, _ := makeTextPacket("REQ_QUEUE")
+					
+					if choiceStr == "0" {
+						for _, r := range rovers {
+							conn.WriteToUDP(reqPkt, r.Addr)
+						}
+						fmt.Println("Pedido enviado a todos os rovers...")
+					} else if choice, err := strconv.Atoi(choiceStr); err == nil && choice >= 1 && choice <= len(rovers) {
+						conn.WriteToUDP(reqPkt, rovers[choice-1].Addr)
+						fmt.Println("Pedido enviado.")
+					}
+				}
+			} else if cmd == "5" {
 				fmt.Println("A encerrar... Enviando END para todos os rovers.")
 				UDPMutex.Lock()
 				endPkt, _ := makeTextPacket("END")
