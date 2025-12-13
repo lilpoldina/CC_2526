@@ -8,31 +8,51 @@ import (
 
 func timeout(sess *Session, conn *net.UDPConn, state string) {
 	
-	for i := 0; i < 20; i++ {
-		time.Sleep(1 * time.Second)
+	rtoBase := sess.RTOBase
+	if rtoBase == 0 {
+		rtoBase = 1 * time.Second 
+	}
+	
+	currentRTO := rtoBase
+	maxAttempts := 10
+
+	for i := 0; i < maxAttempts; i++ {
+		
+		time.Sleep(currentRTO)
 
 		UDPMutex.Lock()
 		currentState := sess.State
 		UDPMutex.Unlock()
 
 		if currentState != state {
-			return
+			return 
 		}
-		switch state{
-		case "PPR_RECEIVED":
-			conn.WriteToUDP([]byte("ACK"), sess.Addr)
+		
+		fmt.Printf("[Timeout %s] RTO: %v. Tentativa %d/%d.\n", state, currentRTO, i+1, maxAttempts)
+		
+		
+
+		switch state {
+		case "NEW": 
+			resp, _ := makeTextPacket("ACK")
+			conn.WriteToUDP(resp, sess.Addr)
+			
 		case "CLOSING":
-			conn.WriteToUDP([]byte("ACK"), sess.Addr)
+			// Reenvia ACK de fecho
+			resp, _ := makeTextPacket("ACK")
+			conn.WriteToUDP(resp, sess.Addr)
+			
 		case "M_SENDING":
             sess.Mutex.Lock()
             count := len(sess.SegmentosWaitingAck)
             
             if count > 0 {
-                fmt.Printf("\n[Timeout] Reenviando %d segmentos perdidos...\n", count)
+                fmt.Printf("\n[Timeout M_SENDING] Reenviando %d segmentos perdidos...\n", count)
                 // Percorre o mapa e reenvia o que falta
                 for _, pkt := range sess.SegmentosWaitingAck {
                     conn.WriteToUDP(pkt, sess.Addr)
-                    time.Sleep(2 * time.Millisecond)
+                    // Pausa menor para floodar os segmentos rapidamente
+                    time.Sleep(2 * time.Millisecond) 
                 }
             }
             sess.Mutex.Unlock()
@@ -40,20 +60,19 @@ func timeout(sess *Session, conn *net.UDPConn, state string) {
 		}
 	}
 	
-
-	fmt.Printf("\nTimeout: Cliente %s não respondeu ao ACK.\n> ", sess.Addr)
+	fmt.Printf("\n[Timeout Fatal] Cliente %s falhou no estado '%s'.\n> ", sess.Addr, state)
 
 	// Validação final e limpeza
 	UDPMutex.Lock()
 	defer UDPMutex.Unlock()
 
-	// Se o estado mudou no último segundo, abortamos
+	// Se o estado mudou no último segundo, abortamos (verificação redundante)
 	if sess.State != state {
 		return 
 	}
 
 	switch state {
-		case "CLOSING", "PPR_RECEIVED":
+		case "NEW", "CLOSING":
 			// Limpeza de conexões mortas
     	    delete(UDPSessions, sess.Addr.String()) 
     	    fmt.Printf("[!] Sessão removida por inatividade.\n> ")

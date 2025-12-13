@@ -7,7 +7,7 @@ import (
 )
 
 
-func timeout(conn *net.UDPConn, stateToCheck string, dataToSend []byte) {
+func timeout(conn *net.UDPConn, stateToCheck string, dataToSend []byte, RTO time.Duration) {
 	
 	// Tenta durante 20 segundos
 	for i := 0; i < 20; i++ {

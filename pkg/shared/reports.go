@@ -111,7 +111,7 @@ func withChecksum(data []byte) []byte {
 }
 
 
-func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos func() (float32, float32),getMissionData func() ([]byte, string)) error {
+func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos func() (float32, float32),getMissionData func() ([]byte, string), rtoBase time.Duration) error {
 
 	var tempo int32 = 0
 	var progressoAtual float32 = 0.0
@@ -154,6 +154,15 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 		maxAttempts := 20
 		sentSuccess := false
 
+		rtoBaseDuration := rtoBase * 3 / 2 
+        
+        // Garante um RTO mínimo de 500ms
+        if rtoBaseDuration < 500 * time.Millisecond {
+            rtoBaseDuration = 500 * time.Millisecond
+        }
+        
+        currentRTO := rtoBaseDuration
+
 		for len(pendingSegments) > 0 && attempts < maxAttempts {
 
 			for _, chunkData := range pendingSegments {
@@ -162,8 +171,9 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 			}
 
 			// Espera ACKs
-			timeout := time.After(1 *(time.Duration(len(pendingSegments))*time.Millisecond + (2 * time.Second))) // 1s timeout
-			
+			timeoutDuration := currentRTO + time.Duration(len(pendingSegments)) * 10 * time.Millisecond			
+			timeout := time.After(timeoutDuration)
+
 			WaitAcks:
 			for {
 				select {
@@ -180,6 +190,7 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 			attempts++
 			if !sentSuccess {
 				fmt.Println("[Report] Timeout. Retransmitindo...")
+				currentRTO *= 2
 			}
 		}
 

@@ -19,30 +19,49 @@ const (
 
 // checkLatency devolve o tempo que demora a chegar á localização
 func checkLatency(ip string) (time.Duration, error) {
-	
-	address := net.JoinHostPort(ip, TcpPort)
-	fmt.Println(address)
-	var err error
+    
+    address := net.JoinHostPort(ip, TcpPort)
+    fmt.Println(address)
+    var err error
+    
+    minRTT := 10 * time.Second 
+    foundSuccess := false 
 
-	for i := 0; i < 10; i++ {
-		start := time.Now()
+    // Tenta a conexão até 10 vezes
+    for i := 0; i < 10; i++ {
+        start := time.Now()
 
-		conn, err := net.DialTimeout("tcp", address, 5000*time.Millisecond)
-		
-		if err == nil {
-			defer conn.Close()
-			return time.Since(start), nil
-		}
-		
-		time.Sleep(500 * time.Millisecond)
-	}
-
-	return 0, err
+        conn, connErr := net.DialTimeout("tcp", address, 5000*time.Millisecond)
+        
+        if connErr == nil {
+            conn.Close() 
+            currentRTT := time.Since(start)
+            
+            if currentRTT < minRTT {
+                minRTT = currentRTT
+            }
+            
+            foundSuccess = true
+            err = nil 
+			time.Sleep(10 * time.Millisecond) 
+            
+        } else {
+            err = connErr 
+			time.Sleep(500 * time.Millisecond)
+        }
+    }
+    
+    if foundSuccess {
+        return minRTT, nil 
+    }
+    
+    return 0, err 
 }
 // findBestServer recebe lista de IPs e devolve o melhor IP
-func findBestServer(ips []string) string {
+func findBestServer(ips []string) (string, time.Duration) {
 	var bestIP string
-	var minLatency time.Duration = 100 * time.Second
+	var minLatency time.Duration = 1000000 * time.Second
+	var actualMinLatency time.Duration = 0
 
 	fmt.Println("A analisar redes de satélites disponíveis...")
 	fmt.Println("------------------------------------------------")
@@ -69,11 +88,12 @@ func findBestServer(ips []string) string {
 		if latency < minLatency {
 			minLatency = latency
 			bestIP = ip
+			actualMinLatency = latency
 		}
 	}
 	fmt.Println("------------------------------------------------")
 
-	return bestIP
+	return bestIP, actualMinLatency
 }
 
 func main() {
@@ -94,7 +114,7 @@ func main() {
 		log.Fatalf("Erro: Nenhum servidor especificado.")
 	}
 
-	bestIP := findBestServer(servers)
+	bestIP, minLatency := findBestServer(servers)
 
 	if bestIP == "" {
 		log.Fatalf("ERRO CRÍTICO: Nenhum satélite está acessível! A abortar missão.")
@@ -107,16 +127,16 @@ func main() {
 
 	errCh := make(chan error, 2)
 
-	// Inicia UDP na porta estática 9998
-	go func() {
-		// Constrói string "IP:9998"
-		udpAddr := fmt.Sprintf("%s:%s", bestIP, UdpPort)
-		errCh <- rover.RunUDPRover(theRover, udpAddr)
-	}()
-
-	// Inicia TCP na porta estática 9999
+	// Inicia UDP na porta estática 9999
 	go func() {
 		// Constrói string "IP:9999"
+		udpAddr := fmt.Sprintf("%s:%s", bestIP, UdpPort)
+		errCh <- rover.RunUDPRover(theRover, udpAddr, minLatency)
+	}()
+
+	// Inicia TCP na porta estática 9998
+	go func() {
+		// Constrói string "IP:9998"
 		tcpAddr := fmt.Sprintf("%s:%s", bestIP, TcpPort)
 		errCh <- rover.RunTCPRover(theRover, tcpAddr)
 	}()

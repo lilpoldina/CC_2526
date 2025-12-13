@@ -8,11 +8,13 @@ import (
 	"sync"
 	"ProjetoCC-G0/pkg/shared"
 	"encoding/binary"
+	"time"
 )
 
 var (
 	RoverState string      
 	StateMutex sync.Mutex  
+
 )
 
 func makeTextPacket(msg string) ([]byte, error) {
@@ -30,22 +32,40 @@ func withChecksum(data []byte) []byte {
 	return append(data, byte(cks), byte(cks>>8))
 }
 
+func makePPRPacket(rttDuration time.Duration) ([]byte, error) {
+    
+    rttNanoInt64 := rttDuration.Nanoseconds() 
+    
+    // 1. Serializar o RTT (int64 = 8 bytes)
+    rttData := make([]byte, 8)
+    binary.LittleEndian.PutUint64(rttData, uint64(rttNanoInt64))
+    
+    // 2. Criar o pacote PPR com o RTT nos Dados
+	pkt := shared.NewPacketDadosTexto("PPR", rttData)
+	data, err := pkt.Pack()
+	if err != nil { return nil, err }
+	
+    // 3. Adicionar o Checksum
+	cks := shared.InternetChecksum(data)
+	return append(data, byte(cks), byte(cks>>8)), nil
+}
+
 
 // FUNÇÃO APARTE: faz o Three-Way Handshake
 
-func doHandshake(conn *net.UDPConn) error {
+func doHandshake(conn *net.UDPConn, RTT_Base time.Duration) error {
 	buf := make([]byte, 1024)
 
 	// 1) Envia PPR
-	fmt.Println("-> Enviando PPR...")
-	pprData, err := makeTextPacket("PPR")
+
+	pprData, err := makePPRPacket(RTT_Base) 
 	if err != nil { return err }
 
 	if _, err := conn.Write(pprData); err != nil {
 		return fmt.Errorf("erro ao enviar PPR: %v", err)
 	}
-	
-	go timeout(conn, "HANDSHAKE_DONE", pprData)
+
+	go timeout(conn, "HANDSHAKE_DONE", pprData, RTT_Base) 
 	StateMutex.Lock()
 	RoverState = "WAITING_ACK"
 	StateMutex.Unlock()
@@ -114,7 +134,7 @@ func avisoQueueDisponivel(conn *net.UDPConn) {
 	}
 }
 
-func RunUDPRover(r *Rover, server string) error {
+func RunUDPRover(r *Rover, server string, RTT_Base time.Duration) error {
 	serverAddr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
 		return fmt.Errorf("erro no endereço (%s) : %w", server, err)
@@ -127,7 +147,7 @@ func RunUDPRover(r *Rover, server string) error {
 	defer conn.Close()
 
 	// Executa o handshake
-	if err := doHandshake(conn); err != nil {
+	if err := doHandshake(conn, RTT_Base); err != nil {
 		return fmt.Errorf("handshake falhou: %w", err)
 	}
 
@@ -343,7 +363,7 @@ func RunUDPRover(r *Rover, server string) error {
 							// Callback 2: Dados da Missão (NOVO)
 							func() ([]byte, string) {
 								return r.GenerateMissionData()
-							},
+							},RTT_Base,
 						)
 					}
 					}()

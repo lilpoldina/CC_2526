@@ -21,9 +21,12 @@ type Session struct {
 	State   string
 	LastMsg []byte
 
+	RTOBase time.Duration
+
 	TransmissionChunks [][]byte // Todos os pedaços da missão
 	ChunkIdx           int      // Qual pedaço estamos a enviar agora
 	SegmentosWaitingAck map[uint16][]byte
+
 
 	ReassemblyBuf []byte
 	LastSeqRecv   uint16
@@ -90,6 +93,8 @@ func StartUDPServer(conn *net.UDPConn) {
 		cleanData := data[:n-2]
 		key := addr.String()
 
+		const defaultRTO = 1 * time.Second
+
 		UDPMutex.Lock()
 		sess, exists := UDPSessions[key]
 		if !exists {
@@ -104,6 +109,7 @@ func StartUDPServer(conn *net.UDPConn) {
 				Addr:  addr,
 				Msg:   make(chan []byte, 100),
 				State: "NEW",
+				RTOBase: defaultRTO, 
 			}
 			UDPSessions[key] = sess
 			go sessionloop(conn, sess)
@@ -216,6 +222,25 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte) {
 		case "NEW":
 			if msgType == "PPR" {
 				s.safeSetState("ESTABLISHED")
+
+			if len(pkt.Dados) == 8 {
+                   rttBytes := pkt.Dados[:8] 
+                    
+                    // Converte os 8 bytes (int64) para o valor numérico
+                    rttNano := binary.LittleEndian.Uint64(rttBytes)
+                    
+                    s.RTOBase = time.Duration(rttNano)
+                    
+                    if s.RTOBase == 0 {
+                        s.RTOBase = 1 * time.Second 
+                    }
+
+                    fmt.Printf("[PPR %s] RTT Base recebido: %v\n", s.Addr, s.RTOBase)
+                } else {
+                    // Fallback para valor seguro se o formato estiver errado
+                    s.RTOBase = 1 * time.Second 
+                    fmt.Printf("[PPR %s] RTT Base não encontrado, usando default: %v\n", s.Addr, s.RTOBase)
+                }
 			
 			// Envia ACK e inicia timer de retransmissão
 			resp, _ := makeTextPacket("ACK")
