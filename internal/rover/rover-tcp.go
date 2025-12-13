@@ -24,7 +24,7 @@
 		}
 	}
 
-	// Definição do intervalo de envio (estava em falta)
+	// definição do intervalo de envio (estava em falta)
 	func intervaloTelemetria() time.Duration {
 		return 1 * time.Second
 	}
@@ -42,11 +42,9 @@
 		log.Printf("Rover %s ligado à Nave-Mae em %s", r.ID, server)
 
 		for {
-			// Atualiza a simulação da missão (movimento, bateria, etc)
+			// atualiza a simulação da missão (movimento, bateria, etc)
 			r.StepMission()
 
-			// LEITURA SEGURA:
-			// Agora chamamos o método GetTelemetryData no nosso objeto rover.
 			pX, pY, bat, st := r.GetTelemetryData()
 
 			t := shared.TelemetryPacket{
@@ -57,7 +55,7 @@
 				Battery: bat,
 			}
 
-			// --- Lógica para empacotar e enviar os dados binários ---
+			// --- lógica para empacotar e enviar os dados binários ---
 			var id [16]byte
 			copy(id[:], []byte(t.RoverID))
 			stateByte := encodeState(t.State)
@@ -77,9 +75,6 @@
 			if _, err := conn.Write(buf); err != nil {
 				return fmt.Errorf("erro a enviar telemetria binária: %w", err)
 			}
-
-			// log.Printf("TS enviado: rover=%s x=%.2f y=%.2f state=%s bat=%.1f%%",
-			//	t.RoverID, t.X, t.Y, t.State, t.Battery)
 
 			time.Sleep(intervaloTelemetria())
 		}

@@ -288,6 +288,12 @@ func RunUDPRover(r *Rover, server string) error {
 			}
 			
 			r.MissionQueue = append(r.MissionQueue, missao)
+			
+			//avisar que a fila atinge a capacidade máxima
+			if len(r.MissionQueue) == r.QueueCapacity {
+				avisoQueueCheia(conn)
+			}
+
 			r.QueueCond.Signal() // Acorda o consumidor
 			r.mu.Unlock()
 
