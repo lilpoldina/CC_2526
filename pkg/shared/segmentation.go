@@ -7,7 +7,7 @@ import (
 )
 
 // HeaderSize define o tamanho do cabeçalho de segmentação (SeqNum + x\)
-const HeaderSize = 4 // Alterado de 2 para 4 (2 bytes para Seq, 2 para Total)
+const HeaderSize = 34 // (2 bytes para Seq, 2 para Total, 2 para o checksum , 20 para o caeçalho ip, 8 para o cabeçalho udp)
 
 // SegmentData divide um slice de bytes em pedaços com cabeçalho [Seq][Total]
 func SegmentData(data []byte, blockSize int) ([][]byte, error) {
@@ -16,13 +16,13 @@ func SegmentData(data []byte, blockSize int) ([][]byte, error) {
 	payloadSize := blockSize - HeaderSize
 
 	if payloadSize <= 0 {
-		return nil, errors.New("block size too small for header")
+		return nil, errors.New("tamanho do bloco demasiado pequeno para o header")
 	}
 
 	totalSegments := int(math.Ceil(float64(totalSize) / float64(payloadSize)))
 
 	if totalSegments > math.MaxUint16 { 
-		return nil, errors.New("data too large: max 65535 segments supported")
+		return nil, errors.New("tamanho demasiado grande: maximo de 65535 segmentos suportado")
 	}
 
 	var chunks [][]byte

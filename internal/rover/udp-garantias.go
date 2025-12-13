@@ -6,10 +6,7 @@ import (
 	"time"
 )
 
-// Nota: As variáveis RoverState e StateMutex foram removidas daqui
-// porque já estão declaradas no rover-udp.go (mesmo package).
 
-// A função timeout monitoriza o estado global e reenvia o pacote se necessário
 func timeout(conn *net.UDPConn, stateToCheck string, dataToSend []byte) {
 	
 	// Tenta durante 20 segundos
@@ -20,9 +17,6 @@ func timeout(conn *net.UDPConn, stateToCheck string, dataToSend []byte) {
 		currentState := RoverState
 		StateMutex.Unlock()
 
-		// CORREÇÃO CRÍTICA AQUI:
-		// Se o estado ATUAL for igual ao estado QUE QUEREMOS (stateToCheck),
-		// significa que recebemos a resposta (Sucesso). Então paramos (return).
 		if currentState == stateToCheck {
 			return
 		}

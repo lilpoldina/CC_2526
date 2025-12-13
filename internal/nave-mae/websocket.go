@@ -34,25 +34,20 @@ func sseHandler(w http.ResponseWriter, r *http.Request) {
 			// Cliente desconectou
 			return
 		case <-ticker.C:
-			// --- SECÇÃO CRÍTICA: LER DADOS GLOBAIS ---
 			GlobalMutex.Lock()
 			
-			// 1. Copiar Reports (Slice)
+			// 1. Copiar Reports 
 			// Fazemos uma cópia para poder libertar o mutex rapidamente
 			reportsCopy := make([]ReportLog, len(MissionReports))
 			copy(reportsCopy, MissionReports)
 
 			// 2. Copiar Telemetria (Map)
-			// É OBRIGATÓRIO copiar o mapa. Se o JSON tentar ler o mapa enquanto
-			// o UDP escreve nele, o programa vai crashar (concurrent map read/write).
 			telemetryCopy := make(map[string]shared.TelemetryDashboard)
 			for k, v := range RoverTelemetry {
 				telemetryCopy[k] = v
 			}
 
 			GlobalMutex.Unlock()
-			// --- FIM DA SECÇÃO CRÍTICA ---
-
 			// Prepara a estrutura para envio
 			data := DashboardData{
 				Rovers:  telemetryCopy,
@@ -81,7 +76,7 @@ func StartHTTPServer() {
 	http.Handle("/", http.FileServer(http.Dir("./static")))
 
 	log.Println(" [WEB] Dashboard a rodar em http://localhost:8080")
-	if err := http.ListenAndServe(":8080", nil); err != nil {
+	if err := http.ListenAndServe("10.0.5.10:8080", nil); err != nil {
 		log.Fatal("Erro HTTP:", err)
 	}
 }

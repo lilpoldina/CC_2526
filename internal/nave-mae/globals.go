@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	MissionReports_shared []shared.Report // Renamed to avoid conflict with local MissionReports
+	MissionReports_shared []shared.Report 
 	ReportsMutex   sync.Mutex
 )
 
@@ -26,7 +26,7 @@ type DashboardData struct {
 	Reports []ReportLog          `json:"reports"`
 }
 
-// Variáveis Globais (O "Banco de Dados" em memória)
+// Variáveis Globais 
 var (
 	RoverLestseen = make(map[string]time.Time)
 	RoverTelemetry = make(map[string]shared.TelemetryDashboard)
@@ -41,7 +41,7 @@ func DecodeMissionData(msg string, data []byte) string {
 
 	buf := bytes.NewReader(data)
 	
-	// Lógica de parsing baseada no texto da mensagem (Heurística)
+	// Lógica de parsing baseada no texto da mensagem 
 	if strings.Contains(msg, "Amostra") {
 		// Formato: [Len(int32)][String][Peso(float32)]
 		var strLen int32
@@ -73,7 +73,7 @@ func DecodeMissionData(msg string, data []byte) string {
 	return "[Dados Binários Recebidos]"
 }
 
-// Função auxiliar para adicionar reports de forma segura
+// Função auxiliar para adicionar reports 
 func AddReport(roverIP string, r shared.Report) {
 	GlobalMutex.Lock()
 	defer GlobalMutex.Unlock()

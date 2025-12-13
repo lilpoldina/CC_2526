@@ -136,7 +136,7 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 		data, _ := pkt.Pack()
 
 		// 2. Segmentar 
-		chunks, err := SegmentData(data, 1024)
+		chunks, err := SegmentData(data, 1500)
 		if err != nil {
 			fmt.Println("Erro ao segmentar report:", err)
 			continue
@@ -155,7 +155,7 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 		sentSuccess := false
 
 		for len(pendingSegments) > 0 && attempts < maxAttempts {
-			// Envia burst
+
 			for _, chunkData := range pendingSegments {
 				conn.Write(chunkData)
 				time.Sleep(1 * time.Millisecond)

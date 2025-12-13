@@ -36,9 +36,7 @@ func timeout(sess *Session, conn *net.UDPConn, state string) {
                 }
             }
             sess.Mutex.Unlock()
-        
-		case "REP":
-			// Nada
+       
 		}
 	}
 	
