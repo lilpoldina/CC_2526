@@ -668,6 +668,9 @@ func HandleUDPMenu(conn *net.UDPConn) {
 							conn.WriteToUDP(endPkt, target.Addr)
 							fmt.Printf("Comando END enviado para %s.\n", target.Addr)
 							target.safeSetState("CLOSING")
+							UDPMutex.Lock()
+							delete(UDPSessions, target.Addr.String())
+							UDPMutex.Unlock()
 							} else {
 							fmt.Println("Escolha inválida.")
 						}
