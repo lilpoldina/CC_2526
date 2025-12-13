@@ -1,34 +1,47 @@
 # ProjetoCC-G0
-Abrir topologia tp2 no core.
 
-1. Na Nave-Mãe (Configuração)
-Abra o Terminal da Nave-Mãe.
+## Abrir a topologia no CORE
+Abra a topologia `tp2` no CORE antes de iniciar os processos.
 
-Execute o script de rotas (ou execute os comandos diretamente) e inicie o executável:
+## Nave-Mãe (Configuração)
+Abra o terminal da Nave-Mãe.
 
-Bash
+### Configurar rotas
+Execute o script de rotas (ou os comandos diretamente):
 
-# 1. Configurar rotas
+```bash
 chmod +x coreconfig.sh
 ./coreconfig.sh
+```
 
-# 2. Iniciar o processo da Nave-Mãe
+### Iniciar o processo da Nave-Mãe
+```bash
 ./exenavemae
+```
 
-2. Nos Rovers (Cliente)
-Abra o Terminal em cada Rover (RoverThis, RoverThat, RoverThere).
+## Rovers (Cliente)
+Abra um terminal em cada Rover:
+- RoverThis
+- RoverThat
+- RoverThere
 
-Execute o cliente, substituindo <ID> pelo identificador do Rover (e.g., R1, R2, R3) 
+Execute o cliente, substituindo pelo identificador do Rover (ex.: R1, R2, R3):
 
-Bash
+```bash
+./exerover -id
+```
 
-./exerover -id <ID> 
-
-3. No Ground Control (Comando)
-Abra o Terminal do Ground Control.
+## Ground Control (Comando)
+Abra o terminal do Ground Control.
 
 Execute o processo de controle de missões:
 
-Bash
-
+```bash
 ./exemissioncontrol
+```
+
+## Ordem de execução recomendada
+1. Configurar rotas na Nave-Mãe
+2. Iniciar o processo da Nave-Mãe
+3. Iniciar os Rovers
+4. Iniciar o Ground Control
