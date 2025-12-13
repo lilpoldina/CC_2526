@@ -189,13 +189,13 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 			fmt.Printf("[Report] Falha crítica: Nave-Mãe não respondeu.\n")
 		}
 
-		if tempo >= m.Duracao {
+		if m.Duracao > 0 && tempo >= m.Duracao {
 			break 
 		}
 
 		// Loop de espera: avança segundo a segundo, mas só conta se estiver na área
 		var timeWaited int32 = 0
-		for timeWaited < intervaloTempo && tempo < m.Duracao {
+		for timeWaited < intervaloTempo && (m.Duracao == 0 || tempo < m.Duracao) {
 			time.Sleep(1 * time.Second)
 			x, y := getPos()
 			if m.AreaMissao.IsInside(x, y) {
@@ -204,8 +204,10 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 			}
 		}
 		
-		progressoAtual = float32(tempo) / float32(m.Duracao)
-		if progressoAtual > 1.0 { progressoAtual = 1.0 }
+		if m.Duracao > 0 {
+			progressoAtual = float32(tempo) / float32(m.Duracao)
+			if progressoAtual > 1.0 { progressoAtual = 1.0 }
+		}
 	}
 
 	return nil

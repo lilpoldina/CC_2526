@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"math"
 	"sync"
 	"ProjetoCC-G0/pkg/shared"
 	"encoding/binary"
@@ -325,7 +326,7 @@ func RunUDPRover(r *Rover, server string) error {
 							avisoQueueDisponivel(conn)
 						}
 
-						if(missao.Duracao > 0) {
+						if(missao.Duracao > 0 && missao.Duracao != math.MaxInt32) {
 							missao.Duracao = missao.Duracao*60 / r.Speedup
 						}
 						if(missao.TipoAtualizacao == 1) {
