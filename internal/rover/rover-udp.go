@@ -31,11 +31,8 @@ func withChecksum(data []byte) []byte {
 }
 
 
-
-
-// =====================================================
 // FUNÇÃO APARTE: faz o Three-Way Handshake
-// =====================================================
+
 func doHandshake(conn *net.UDPConn) error {
 	buf := make([]byte, 1024)
 
@@ -245,7 +242,6 @@ func RunUDPRover(r *Rover, server string) error {
 			}
 
 			// --- VERIFICAÇÃO DE ID (SEGURANÇA) ---
-			// Se a mensagem vier no formato "MIS|<TargetID>", verificamos se é para nós.
 			msgParts := strings.Split(data.Mensagem, "|")
 			if msgParts[0] == "MIS" && len(msgParts) > 1 {
 				if msgParts[1] != r.ID {
@@ -258,7 +254,6 @@ func RunUDPRover(r *Rover, server string) error {
 			var missao shared.PacketMissao
 
 			// 2. Chamar o Unpack sobre essa variável
-			// Passamos apenas osD.Unpack( bytes válidos (buf[:n])
 			err = missao.Unpack(data.Dados)
 
 			if err != nil {
@@ -267,7 +262,6 @@ func RunUDPRover(r *Rover, server string) error {
 			}
 
 			// 3. Sucesso! Pode imprimir a struct
-			// %+v imprime o nome dos campos e os valores
 			fmt.Printf("Missão Recebida: %+v\n", missao)
 
 			if missao.IDMissao == lastProcessedID {

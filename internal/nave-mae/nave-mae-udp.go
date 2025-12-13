@@ -15,8 +15,6 @@ import (
 	"ProjetoCC-G0/pkg/shared"
 )
 
-// Session representa um cliente/rover conectado
-// (Definida aqui, mas visível no udp-garantias.go porque é package main)
 type Session struct {
 	Addr    *net.UDPAddr
 	Msg     chan []byte
@@ -342,16 +340,12 @@ func formatReportData(missionID int32, data []byte) string {
 
 	buf := bytes.NewReader(data)
 
-	// Lógica de deteção baseada no tamanho e estrutura dos dados
 
 	// 1. Tenta ler como AMOSTRA (Estrutura: [LenString(int32)][String...][Peso(float32)])
 	// O tamanho mínimo seria 4 bytes (len) + 1 byte (char) + 4 bytes (peso) = 9 bytes
 	if len(data) >= 9 {
-		// Vamos tentar ler para ver se faz sentido
 		var strLen int32
 		if err := binary.Read(buf, binary.LittleEndian, &strLen); err == nil {
-			// Verificação de sanidade: o tamanho da string deve ser razoável
-			// e coincidir com o tamanho restante menos o float do peso
 			if int(strLen) > 0 && int(strLen) < len(data)-4 {
 				strBytes := make([]byte, strLen)
 				if _, err := buf.Read(strBytes); err == nil {
@@ -441,7 +435,7 @@ func readIntInput(scanner *bufio.Scanner, prompt string) (int, error) {
 	if err := scanner.Err(); err != nil {
 		return 0, fmt.Errorf("erro ao ler entrada: %w", err)
 	}
-	// Se o scanner terminar sem input (ctrl+d), consideramos cancelado
+
 	return 0, fmt.Errorf("operação cancelada")
 }
 
@@ -461,7 +455,7 @@ func readFloatInput(scanner *bufio.Scanner, prompt string) (float64, error) {
 	if err := scanner.Err(); err != nil {
 		return 0, fmt.Errorf("erro ao ler entrada: %w", err)
 	}
-	// Se o scanner terminar sem input (ctrl+d), consideramos cancelado
+
 	return 0, fmt.Errorf("operação cancelada")
 }
 
@@ -609,7 +603,7 @@ func HandleUDPMenu(conn *net.UDPConn) {
 						// Cria o pacote da missão com os dados inseridos
 						missao := shared.NewPacketMissao(
 							missionIDCounter,
-							int32(areaType), // IDs e TTL padrão
+							int32(areaType),
 							areaMissao,
 							int32(missionType),
 							int32(duracao),
@@ -718,7 +712,7 @@ func sendMissionPacket(conn *net.UDPConn, target *Session, missao *shared.Packet
 		return
 	}
 
-	// 3. SEGMENTAR O CONTAINER (não a missão crua)
+
 	rawChunks, err := shared.SegmentData(dataBytes, 1500)
 	if err != nil {
 		fmt.Printf("Erro Segmentação: %v\n", err)

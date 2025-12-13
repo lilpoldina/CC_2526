@@ -14,32 +14,26 @@ import (
 	"strings"
 	"time"
 
-	// O TEU PACOTE SHARED
 	"ProjetoCC-G0/pkg/shared"
 )
 
-// --- ESTRUTURAS ADAPTADAS AO TEU GLOBALS.GO ---
 
-// Esta struct tem de bater certo com o ReportLog do globals.go
 type ReportLog struct {
 	RoverIP string    `json:"rover_ip"`
 	Message string    `json:"message"`
 	Time    time.Time `json:"time"`
 }
 
-// Esta struct tem de bater certo com o DashboardData do globals.go
 type DashboardData struct {
-	// ATENÇÃO: json:"telemetry" para bater certo com o servidor
 	Rovers map[string]shared.TelemetryDashboard `json:"telemetry"`
 
-	// ATENÇÃO: json:"reports" (minúsculo)
 	Reports []ReportLog `json:"reports"`
 }
 
 // -------------------------------------------------
 
 func main() {
-	serverIP := flag.String("server", "localhost", "IP da Nave-Mãe")
+	serverIP := flag.String("server", "10.0.5.10", "IP da Nave-Mãe")
 	flag.Parse()
 
 	url := fmt.Sprintf("http://%s:8080/events", *serverIP)
@@ -68,14 +62,12 @@ func main() {
 	time.Sleep(1 * time.Second)
 
 	scanner := bufio.NewScanner(resp.Body)
-	// Buffer grande para prevenir erros em JSONs gigantes
 	buf := make([]byte, 0, 64*1024)
 	scanner.Buffer(buf, 1024*1024)
 
 	for scanner.Scan() {
 		line := scanner.Text()
 
-		// O servidor envia "data: {JSON}"
 		if strings.HasPrefix(line, "data: ") {
 			jsonData := strings.TrimPrefix(line, "data: ")
 
@@ -84,8 +76,6 @@ func main() {
 			// Tenta descodificar o JSON recebido
 			err := json.Unmarshal([]byte(jsonData), &data)
 			if err != nil {
-				// Se der erro de parse, descomenta a linha abaixo para debug
-				// fmt.Printf("DEBUG JSON ERROR: %v\n", err)
 				continue
 			}
 
@@ -116,7 +106,6 @@ func renderDashboard(data DashboardData) {
 	if len(data.Rovers) == 0 {
 		fmt.Println("  >> Nenhum sinal de telemetria recebido...")
 	} else {
-		// Ordenar chaves
 		keys := make([]string, 0, len(data.Rovers))
 		for k := range data.Rovers {
 			keys = append(keys, k)
@@ -148,7 +137,6 @@ func renderDashboard(data DashboardData) {
 	if totalReports == 0 {
 		fmt.Println("  >> Sem relatórios de missão.")
 	} else {
-		// Mostrar apenas os mais recentes (o teu AddReport mete os novos no início)
 		limit := maxReports
 		if totalReports < limit {
 			limit = totalReports
@@ -156,7 +144,6 @@ func renderDashboard(data DashboardData) {
 
 		for i := 0; i < limit; i++ {
 			r := data.Reports[i]
-			// Formata a hora do servidor
 			tStr := r.Time.Format("15:04:05")
 			fmt.Printf(" > [%s] %s: %s\n", tStr, r.RoverIP, r.Message)
 		}

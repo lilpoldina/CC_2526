@@ -17,7 +17,7 @@ const (
 	UdpPort = "9999" // Porta para Receção de Missões
 )
 
-// checkLatency agora recebe apenas o IP e adiciona a porta TCP
+// checkLatency devolve o tempo que demora a chegar á localização
 func checkLatency(ip string) (time.Duration, error) {
 	
 	address := net.JoinHostPort(ip, TcpPort)
@@ -78,8 +78,8 @@ func findBestServer(ips []string) string {
 
 func main() {
 	roverID := flag.String("id", "", "identificador do rover")
-	// Agora o padrão é apenas o IP, sem a porta
-	serverList := flag.String("servers", "10.0.7.10", "lista de IPs dos satélites")
+	
+	serverList := flag.String("servers", "10.0.7.10,10.0.0.10", "lista de IPs dos satélites")
 
 	speed := flag.Int("speedup", 60, "fator de aceleração da simulação (padrão 60x)")
 
