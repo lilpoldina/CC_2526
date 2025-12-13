@@ -81,6 +81,8 @@ func main() {
 	// Agora o padrão é apenas o IP, sem a porta
 	serverList := flag.String("servers", "10.0.7.10", "lista de IPs dos satélites")
 
+	speed := flag.Int("speedup", 60, "fator de aceleração da simulação (padrão 60x)")
+
 	flag.Parse()
 
 	if *roverID == "" {
@@ -101,7 +103,7 @@ func main() {
 	fmt.Printf("Rota Selecionada: %s (Melhor Sinal)\n\n", bestIP)
 
 	// CRIA A INSTÂNCIA DO ROVER!
-	theRover := rover.NewRover(*roverID)
+	theRover := rover.NewRover(*roverID, int32(*speed))
 
 	errCh := make(chan error, 2)
 

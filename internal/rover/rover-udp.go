@@ -134,7 +134,7 @@ func RunUDPRover(r *Rover, server string) error {
 	}
 
 	//canal para os acks dos reportes
-	ackReportChan := make(chan uint16, 100)
+	ackReportChan := make(chan uint16, 10000)
 
 	// Loop normal do cliente após handshake
 	buf := make([]byte, 40960)
@@ -324,6 +324,16 @@ func RunUDPRover(r *Rover, server string) error {
 						if wasFull {
 							avisoQueueDisponivel(conn)
 						}
+
+						if(missao.Duracao > 0) {
+							missao.Duracao = missao.Duracao*60 / r.Speedup
+						}
+						if(missao.TipoAtualizacao == 1) {
+							missao.NumeroAtualizacao = missao.NumeroAtualizacao*60 / r.Speedup
+						} else if(missao.TipoAtualizacao == 0) {
+							missao.NumeroAtualizacao = 1
+						}
+
 						r.SetMission(missao)
 						
 						shared.SendReports(

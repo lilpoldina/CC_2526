@@ -95,7 +95,7 @@ func CalculaIntervalos(duracao int32, tipoAtualizacao int32, x int32) int32 {
 	case 0: // Atualização a cada x segundos
 		intervaloSegundos = x
 	case 1: // Atualização a cada x minutos
-		intervaloSegundos = x * 60
+		intervaloSegundos = x
 	case 2: // x atualizações uniformemente distribuídas
 		intervaloSegundos = duracao / x
 	default: // Apenas atualização final
@@ -120,7 +120,7 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 
 	
 
-	for tempo <= m.Duracao { 
+	for tempo <= m.Duracao || m.Duracao == 0 { 
 
 		missionData, msgLog := getMissionData()
 
@@ -151,18 +151,18 @@ func SendReports( m *PacketMissao, conn net.Conn, ackChan chan uint16, getPos fu
 
 		// 4. Loop de Envio Fiável (Retransmissão)
 		attempts := 0
-		maxAttempts := 5
+		maxAttempts := 20
 		sentSuccess := false
 
 		for len(pendingSegments) > 0 && attempts < maxAttempts {
 			// Envia burst
 			for _, chunkData := range pendingSegments {
 				conn.Write(chunkData)
-				time.Sleep(2 * time.Millisecond)
+				time.Sleep(1 * time.Millisecond)
 			}
 
 			// Espera ACKs
-			timeout := time.After(1 * time.Second) // 1s timeout
+			timeout := time.After(1 *(time.Duration(len(pendingSegments))*time.Millisecond + (2 * time.Second))) // 1s timeout
 			
 			WaitAcks:
 			for {

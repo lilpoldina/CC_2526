@@ -15,7 +15,7 @@ import (
 type MissionRuntime struct {
 	missao          shared.PacketMissao
 	start           time.Time
-	AccumulatedWork time.Duration
+	AccumulatedWork int32
 }
 
 // Rover contém todo o estado de uma instância de um rover.
@@ -27,6 +27,7 @@ type Rover struct {
 	PosY           float32
 	Battery        float32
 	State          string
+	Speedup        int32
 	
 	// Fila de missões (substitui o channel local)
 	MissionQueue   []shared.PacketMissao
@@ -35,13 +36,14 @@ type Rover struct {
 }
 
 // NewRover cria uma nova instância de Rover com valores padrão.
-func NewRover(id string) *Rover {
+func NewRover(id string, speedup int32) *Rover {
 	r := &Rover{
 		ID:      id,
 		PosX:    0,
 		PosY:    0,
 		Battery: 100,
 		State:   "idle",
+		Speedup: speedup,
 		MissionQueue:  make([]shared.PacketMissao, 0, 10),
 		QueueCapacity: 10,
 	}
@@ -180,10 +182,10 @@ func (r *Rover) StepMission() {
 	r.State = "em_missao"
 
 	// Incrementa o tempo de trabalho efetivo (assumindo step de ~1s)
-	r.currentMission.AccumulatedWork += 1 * time.Second
+	r.currentMission.AccumulatedWork++
 
 	// Verifica se a missão terminou com base no trabalho realizado
-	if m.Duracao > 0 && r.currentMission.AccumulatedWork >= time.Duration(m.Duracao)*time.Second {
+	if m.Duracao > 0 && r.currentMission.AccumulatedWork >= m.Duracao {
 		r.State = "idle"
 		r.currentMission = nil
 		return
@@ -269,7 +271,7 @@ func (r *Rover) GenerateEnvData() []byte {
 
 func (r *Rover) GenerateMissionData() ([]byte, string) {
 	if r.currentMission == nil {
-		return []byte{}, "Sem missão"
+		return []byte{}, "Missão acabada"
 	}
 
 	switch r.currentMission.missao.TipoTarefa {

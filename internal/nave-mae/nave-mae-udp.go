@@ -580,7 +580,7 @@ func HandleUDPMenu(conn *net.UDPConn) {
 							continue
 						}
 
-						duracao, err := readIntInput(scanner, "Duração da missão (em segundos, 0 para indefinido): ")
+						duracao, err := readIntInput(scanner, "Duração da missão (em minutos na simulação, 0 para indefinido): ")
 						if err != nil {
 							fmt.Println(err)
 							continue
@@ -649,7 +649,8 @@ func HandleUDPMenu(conn *net.UDPConn) {
 							endPkt, _ := makeTextPacket("END")
 							conn.WriteToUDP(endPkt, target.Addr)
 							fmt.Printf("Comando END enviado para %s.\n", target.Addr)
-						} else {
+							target.safeSetState("CLOSING")
+							} else {
 							fmt.Println("Escolha inválida.")
 						}
 					}
