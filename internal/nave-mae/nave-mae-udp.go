@@ -311,7 +311,6 @@ func processUDPMessage(conn *net.UDPConn, s *Session, msg []byte) {
                         r.Mensagem = fmt.Sprintf("%s %s", r.Mensagem, extraInfo)
                     }
 
-                    fmt.Printf("[Relatório %s] %s (%.0f%%)\n> ", s.Addr, r.Mensagem, r.Progresso*100)
                     
                     // 3. Guarda o log de texto na memória (para o WebSocket enviar)
                     AddReport(s.Addr.String(), r)
